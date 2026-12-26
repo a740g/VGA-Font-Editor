@@ -165,7 +165,7 @@ DIM __InputManager AS __InputManager
 DIM __InputManager_MouseButtonState(MOUSE_BUTTON_FIRST TO MOUSE_BUTTON_LAST) AS __InputManager_MouseButtonState
 
 FUNCTION __InputManager_GetNormalizeGamepadAxis! (rawValue AS LONG)
-    __InputManager_GetNormalizeGamepadAxis = Math_ClampSingle((rawValue - 127.5!) / 126.5!, -1!, 1!)
+    __InputManager_GetNormalizeGamepadAxis = _CLAMP((rawValue - 127.5!) / 126.5!, -1!, 1!)
 END FUNCTION
 
 ''' @brief Updates the input manager internals and collects events and inputs by polling various functions.
@@ -207,7 +207,7 @@ SUB InputManager_Update
         ' Process button transitions for tracked buttons
         FOR i = MOUSE_BUTTON_FIRST TO MOUSE_BUTTON_LAST
             DIM currentDown AS _BYTE: currentDown = _MOUSEBUTTON(i)
-            
+
             IF currentDown _ANDALSO NOT lastMBDown(i) THEN
                 ' Pressed transition
                 __InputManager_MouseButtonState(i).downPosition = __InputManager.mse.position

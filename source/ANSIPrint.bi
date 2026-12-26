@@ -1,13 +1,6 @@
 '-----------------------------------------------------------------------------------------------------------------------
 ' ANSI Escape Sequence Emulator
 ' Copyright (c) 2026 Samuel Gomes
-'
-' TODO:
-'   https://learn.microsoft.com/en-us/windows/console/console-virtual-terminal-sequences#screen-colors
-'   https://learn.microsoft.com/en-us/windows/console/console-virtual-terminal-sequences#window-title
-'   https://learn.microsoft.com/en-us/windows/console/console-virtual-terminal-sequences#soft-reset
-'   https://github.com/a740g/ANSIPrint/blob/master/docs/ansimtech.txt
-'   https://conemu.github.io/en/AnsiEscapeCodes.html
 '-----------------------------------------------------------------------------------------------------------------------
 
 $INCLUDEONCE

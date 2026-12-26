@@ -3,6 +3,11 @@
 ' Copyright (c) 2026 Samuel Gomes
 '-----------------------------------------------------------------------------------------------------------------------
 
+_DEFINE A-Z AS LONG
+OPTION _EXPLICIT
+OPTION BASE 1
+'$STATIC
+
 $VERSIONINFO:CompanyName='Samuel Gomes'
 $VERSIONINFO:FileDescription='VGA Font Editor executable'
 $VERSIONINFO:InternalName='VGAFontEditor'
@@ -14,18 +19,14 @@ $VERSIONINFO:Web='https://github.com/a740g'
 $VERSIONINFO:Comments='https://github.com/a740g'
 $VERSIONINFO:FILEVERSION#=4,2,4,0
 $VERSIONINFO:PRODUCTVERSION#=4,2,4,0
-$EXEICON:'.\VGAFontEditor.ico'
+$EXEICON:'./VGAFontEditor.ico'
 
-$LET TOOLBOX64_STRICT = TRUE
+$RESIZE:SMOOTH
+
+$COLOR:32
 
 '$INCLUDE:'BitwiseOps.bi'
-'$INCLUDE:'Math.bi'
-'$INCLUDE:'String.bi'
-'$INCLUDE:'Pathname.bi'
-'$INCLUDE:'File.bi'
 '$INCLUDE:'InputManager.bi'
-'$INCLUDE:'TimeOps.bi'
-'$INCLUDE:'Graphics2D.bi'
 '$INCLUDE:'ANSIPrint.bi'
 '$INCLUDE:'VGAFont.bi'
 '$INCLUDE:'Resource.bi'
@@ -60,13 +61,12 @@ DIM SHARED sClipboard AS STRING ' our clipboard that holds a single glyph
 
 CHDIR _STARTDIR$ ' change to the directory specifed by the environment
 
-$RESIZE:SMOOTH
 SCREEN _NEWIMAGE(SCREEN_WIDTH, SCREEN_HEIGHT, 32) ' switch to graphics mode
 _ALLOWFULLSCREEN _SQUAREPIXELS , _SMOOTH ' allow the program window to run fullscreen with Alt+Enter
 _CONTROLCHR OFF ' turn off control characters
 SetWindowTitle ' set app title
 
-Math_SetRandomSeed TIMER ' seed randomizer
+RANDOMIZE TIMER ' seed randomizer
 
 DIM event AS _BYTE: event = EVENT_COMMAND ' default's to command line event on program entry
 
@@ -118,6 +118,23 @@ LOOP
 SYSTEM
 
 FUNCTION OnWelcomeScreen%%
+    CONST DATA_VGA_FONT_EDITOR_LOGO_3_ANS_3737 = _
+        "eJyVV91t4zAMfi/QCfKi28Cpk/Yho2SAAgd4N0fr0LZWOYmk+CPZMU4BKomkyI9/knt5DtPnR7BjvjzH" + _
+        "4XH7mWJe/DxuwxT+Z/THnX7Lvj7GPEcAuDzFSiFnNiA1n4ZMW/IqS0IdyFhUKSC/cGIsqk4woJFJDpEZ" + _
+        "D6HlMgRwg2CYg/5kPfv5YUXEyXGctiwwqqsr8joiVAKpSzgaIuvVs3K8WkeTX1ONNSNw22vH3THS0XaR" + _
+        "7MPznoHfssQOCtjxgBL63gshlLBcfZx7ElSKg6xja/hefmW/96AXrGfx5k1uCIUNHmPYw+hFoBB8/RdN" + _
+        "XRO32FvfUPHwsKAOKqRNxqFPzL9jMu428h2B8N19bzY+3cvMx2y9B1Unvnhtazh1TxJ25E2e7ta3vPgm" + _
+        "KIH+Yingwl4YQpTZK2qNNJDOUPCR72kTi6tBgtdGGXkOm8VFYhiSAzQUkWPjebo5KMZn465d+rsUWh3H" + _
+        "kZFQvLOPpFEisfLlobnna3LBwfVTRVhg42DVwK2NxG36/fuHTFo0zVujiRn0Zq5QysFhSk0sKh+ZbFlO" + _
+        "EHUTuZ3nxZos7fA1cTNgC9TdWiWTFzEp2TRvnLH1yJy4mNXcpNliLxedAD8geydEkBiHhs9GeZTn+dJ/" + _
+        "6dSx8DfHooPvEnzKeXO0lg1+C1w1S6jRPm1s4swb/IiAmOrACLFys6LHpjedEya2B/yLziVOL/KSY72F" + _
+        "RIpJngzThWRCdXUB4QrWAEHcAwowm1KLrfEK7X0ikrOrH4gxvrL2Jf+ylRhSDyBHqUQ2YHmndJ4OJURY" + _
+        "0pIJdNT5ymIOldlYK67YXIQxW0lTNIXKtJJlieVht5IYUUNhSmgShTX7S20HOktXHZi8zCGTTJrmNss+" + _
+        "zyGEpqxU9CAIZDsCoSvZiJiTF3/SVw1BXq4QeRXn2lBsBDtF2yPOvaGKYzF9Cfwe53yGQEvKLGhgIdkN" + _
+        "F40a00KFtG9Uy940UpBOKrsFI99AAC5q7uq+Z41H9uaKr1d1H2+/18s7Dnqu7uU9Tj72kfFgZQP/kBTl" + _
+        "cTRjr5G6DnozIv+79A8QGpjU"
+    CONST SIZE_VGA_FONT_EDITOR_LOGO_3_ANS_3737& = 3737&
+
     ' Save the current destination
     DIM oldDest AS LONG: oldDest = _DEST
 
@@ -129,9 +146,7 @@ FUNCTION OnWelcomeScreen%%
 
     ' Change destination and render the ANSI art
     _DEST img
-    RESTORE Data_vga_font_editor_logo_3_ans_3737
-    DIM buffer AS STRING: buffer = Resource_LoadBase64Data
-    ANSI_Print buffer
+    ANSI_Print _INFLATE$(_BASE64DECODE$(DATA_VGA_FONT_EDITOR_LOGO_3_ANS_3737), SIZE_VGA_FONT_EDITOR_LOGO_3_ANS_3737&)
 
     ' Capture rendered image to another image
     DIM imgANSI AS LONG: imgANSI = _NEWIMAGE(80 * PSF1_FONT_WIDTH, 30 * 16, 32)
@@ -237,23 +252,6 @@ FUNCTION OnWelcomeScreen%%
     _FREEIMAGE imgANSI
 
     OnWelcomeScreen = e
-
-    Data_vga_font_editor_logo_3_ans_3737:
-    DATA 3737,1064,-1
-    DATA eJyVV91t4zAMfi/QCfKi28Cpk/Yho2SAAgd4N0fr0LZWOYmk+CPZMU4BKomkyI9/knt5DtPnR7BjvjzH
-    DATA 4XH7mWJe/DxuwxT+Z/THnX7Lvj7GPEcAuDzFSiFnNiA1n4ZMW/IqS0IdyFhUKSC/cGIsqk4woJFJDpEZ
-    DATA D6HlMgRwg2CYg/5kPfv5YUXEyXGctiwwqqsr8joiVAKpSzgaIuvVs3K8WkeTX1ONNSNw22vH3THS0XaR
-    DATA 7MPznoHfssQOCtjxgBL63gshlLBcfZx7ElSKg6xja/hefmW/96AXrGfx5k1uCIUNHmPYw+hFoBB8/RdN
-    DATA XRO32FvfUPHwsKAOKqRNxqFPzL9jMu428h2B8N19bzY+3cvMx2y9B1Unvnhtazh1TxJ25E2e7ta3vPgm
-    DATA KIH+Yingwl4YQpTZK2qNNJDOUPCR72kTi6tBgtdGGXkOm8VFYhiSAzQUkWPjebo5KMZn465d+rsUWh3H
-    DATA kZFQvLOPpFEisfLlobnna3LBwfVTRVhg42DVwK2NxG36/fuHTFo0zVujiRn0Zq5QysFhSk0sKh+ZbFlO
-    DATA EHUTuZ3nxZos7fA1cTNgC9TdWiWTFzEp2TRvnLH1yJy4mNXcpNliLxedAD8geydEkBiHhs9GeZTn+dJ/
-    DATA 6dSx8DfHooPvEnzKeXO0lg1+C1w1S6jRPm1s4swb/IiAmOrACLFys6LHpjedEya2B/yLziVOL/KSY72F
-    DATA RIpJngzThWRCdXUB4QrWAEHcAwowm1KLrfEK7X0ikrOrH4gxvrL2Jf+ylRhSDyBHqUQ2YHmndJ4OJURY
-    DATA 0pIJdNT5ymIOldlYK67YXIQxW0lTNIXKtJJlieVht5IYUUNhSmgShTX7S20HOktXHZi8zCGTTJrmNss+
-    DATA zyGEpqxU9CAIZDsCoSvZiJiTF3/SVw1BXq4QeRXn2lBsBDtF2yPOvaGKYzF9Cfwe53yGQEvKLGhgIdkN
-    DATA F40a00KFtG9Uy940UpBOKrsFI99AAC5q7uq+Z41H9uaKr1d1H2+/18s7Dnqu7uU9Tj72kfFgZQP/kBTl
-    DATA cTRjr5G6DnozIv+79A8QGpjU
 END FUNCTION
 
 
