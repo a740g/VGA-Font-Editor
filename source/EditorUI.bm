@@ -1304,11 +1304,11 @@ SUB __EditorUI_ModalAbout (edState AS Editor_State)
     END IF
 
     DIM line1 AS STRING: line1 = EDITOR_APP_NAME + " v" + EDITOR_APP_VERSION + " - Copyright (c) 2026 Samuel Gomes"
-    DIM line2 AS STRING: line2 = "Imports: _LOADFONT (PSF1/2, TTF, BDF, PCF), Raw VGA ROM, Bitmap Atlas"
-    DIM line3 AS STRING: line3 = "Exports: PSF1 (mode 0) & Lossless Atlas (PNG/BMP/GIF/QOI/TGA/WEBP)"
+    DIM line2 AS STRING: line2 = "Imports: _LOADFONT formats, raw VGA ROM fonts, _LOADIMAGE bitmap atlases"
+    DIM line3 AS STRING: line3 = "Exports: PSF1 (mode 0), bitmap atlases (_SAVEIMAGE lossless formats)"
 
-    TUI_Label MX + 3, MY + 21, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line1)) \ 2)) + line1, TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_SURFACE_BG
-    TUI_Label MX + 3, MY + 23, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line2)) \ 2)) + line2, TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+    TUI_Label MX + 3, MY + 21, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line1)) \ 2)) + line1, TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+    TUI_Label MX + 3, MY + 23, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line2)) \ 2)) + line2, TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
     TUI_Label MX + 3, MY + 24, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line3)) \ 2)) + line3, TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
     IF TUI_Button(MX + (MW - 16) \ 2, MY + 26, 16, "&Close") THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Close the About dialog (Esc)."
