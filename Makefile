@@ -1,4 +1,4 @@
-# Makefile for Toolbox64
+# Makefile for VGA Font Editor
 
 ifeq ($(OS),)
 	ifeq ($(shell uname -s),Linux)
@@ -41,18 +41,25 @@ QB64PE := $(QB64PE_PATH_FOUND)/qb64pe$(EXTENSION)
 
 $(info Using QB64PE from: $(QB64PE))
 
-QB64PE_FLAGS := -x -w -e
+QB64PE_FLAGS := -x -w -e -m -f:OptimizeCppProgram=true
 
-TEST_EXECUTABLE := tests/test_basic$(EXTENSION)
+TARGET := VGAFontEditor$(EXTENSION)
+SOURCE := source/VGAFontEditor.bas
+TOOL_TARGET := bin2psf$(EXTENSION)
+TOOL_SOURCE := source/bin2psf.bas
 
-.PHONY: test clean
+rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
+DEPS := $(call rwildcard,source,*.bas *.bi *.bm *.h *.hpp *.c *.cpp *.ico)
 
-test: clean $(TEST_EXECUTABLE)
-	@echo "Running tests..."
-	$(call FIXPATH,./$(TEST_EXECUTABLE))
+.PHONY: all clean
 
-$(TEST_EXECUTABLE): tests/test_basic.bas
-	$(QB64PE) $(QB64PE_FLAGS) $< -o $@
+all: $(TARGET) $(TOOL_TARGET)
+
+$(TARGET): $(SOURCE) $(DEPS)
+	$(QB64PE) $(QB64PE_FLAGS) $(SOURCE) -o $@
+
+$(TOOL_TARGET): $(TOOL_SOURCE) $(DEPS)
+	$(QB64PE) $(QB64PE_FLAGS) $(TOOL_SOURCE) -o $@
 
 clean:
-	-$(RM) $(call FIXPATH,$(TEST_EXECUTABLE))
+	-$(RM) $(call FIXPATH,$(TARGET) source/$(TARGET) $(TOOL_TARGET) source/$(TOOL_TARGET))

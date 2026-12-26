@@ -18,17 +18,17 @@ $EXEICON:'.\VGAFontEditor.ico'
 
 $LET TOOLBOX64_STRICT = TRUE
 
-'$INCLUDE:'Core/BitwiseOps.bi'
-'$INCLUDE:'Math/Math.bi'
-'$INCLUDE:'Core/String.bi'
-'$INCLUDE:'FS/Pathname.bi'
-'$INCLUDE:'IO/File.bi'
-'$INCLUDE:'IO/InputManager.bi'
-'$INCLUDE:'Core/TimeOps.bi'
-'$INCLUDE:'Graphics/Graphics2D.bi'
-'$INCLUDE:'Graphics/ANSIPrint.bi'
-'$INCLUDE:'Graphics/VGAFont.bi'
-'$INCLUDE:'Resource/Resource.bi'
+'$INCLUDE:'BitwiseOps.bi'
+'$INCLUDE:'Math.bi'
+'$INCLUDE:'String.bi'
+'$INCLUDE:'Pathname.bi'
+'$INCLUDE:'File.bi'
+'$INCLUDE:'InputManager.bi'
+'$INCLUDE:'TimeOps.bi'
+'$INCLUDE:'Graphics2D.bi'
+'$INCLUDE:'ANSIPrint.bi'
+'$INCLUDE:'VGAFont.bi'
+'$INCLUDE:'Resource.bi'
 
 CONST APP_NAME = "VGA Font Editor"
 ' Program events
