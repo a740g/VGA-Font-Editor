@@ -856,8 +856,8 @@ SUB TUI_Begin ()
     Vector2f_Set TUI_PixelToCellX(downPos.x), TUI_PixelToCellY(downPos.y), __TUI.mouseDownCell
     Vector2f_Set TUI_PixelToCellX(upPos.x), TUI_PixelToCellY(upPos.y), __TUI.mouseUpCell
 
-    ' If mouse moved or was clicked, prefer mouse over keyboard focus ring
-    IF (INT(__TUI.mousePos.x) <> INT(__TUI.prevMousePos.x) _ORELSE INT(__TUI.mousePos.y) <> INT(__TUI.prevMousePos.y) _ORELSE __TUI.mousePressedL _ORELSE __TUI.mousePressedR) THEN
+    ' Only mouse clicks clear keyboard focus; moving or hovering over empty space must not steal focus
+    IF __TUI.mousePressedL _ORELSE __TUI.mousePressedR THEN
         __TUI.hasNavFocus = _FALSE
     END IF
 

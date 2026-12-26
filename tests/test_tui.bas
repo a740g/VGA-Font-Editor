@@ -187,8 +187,17 @@ SUB Test_ContextHelpPriority ()
     TEST_CHECK TUI_GetHelp = "Modal help", "modal can set its own help"
     TUI_ModalEnd
 
+    ' Focus persists across passive mouse movement without clicks
     TUI_SetModalState _FALSE, 0, 0, 0, 0
     TUI_End
+    __TUI.hasNavFocus = _TRUE
+    __TUI.mousePressedL = _FALSE
+    __TUI.mousePressedR = _FALSE
+    Vector2f_Set 10, 10, __TUI.mousePos
+    TUI_Begin
+    TEST_CHECK __TUI.hasNavFocus, "moving mouse without clicking preserves keyboard focus"
+    TUI_End
+
     _FREEIMAGE surf
     TEST_CASE_END
 END SUB
