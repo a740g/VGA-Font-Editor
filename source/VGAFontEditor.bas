@@ -25,11 +25,18 @@ $RESIZE:SMOOTH
 
 $COLOR:32
 
-'$INCLUDE:'BitmapFont.bi'
-'$INCLUDE:'EditorUI.bi'
-'$INCLUDE:'Input.bi'
-'$INCLUDE:'Pathname.bi'
-'$INCLUDE:'TUI.bi'
+'$INCLUDE:'ANSIPrint.bm'
+'$INCLUDE:'Asc.bm'
+'$INCLUDE:'BitmapFont.bm'
+'$INCLUDE:'Bounds2f.bm'
+'$INCLUDE:'EditorUI.bm'
+'$INCLUDE:'Input.bm'
+'$INCLUDE:'Math.bm'
+'$INCLUDE:'Pathname.bm'
+'$INCLUDE:'String.bm'
+'$INCLUDE:'Time.bm'
+'$INCLUDE:'TUI.bm'
+'$INCLUDE:'Vector2f.bm'
 
 CONST __APP_FPS& = 60&
 CONST __APP_BROWSER_EXTS = ".psf|.PSF|.psfu|.PSFU|.bdf|.BDF|.pcf|.PCF|.ttf|.TTF|.ttc|.TTC|.otf|.OTF|.otc|.OTC|.fnt|.FNT|.F16|.f16|.F14|.f14|.F08|.f08|.F07|.f07|.F06|.f06|.raw|.RAW|.png|.PNG|.bmp|.BMP|.gif|.GIF|.qoi|.QOI|.tga|.TGA|.webp|.WEBP"
@@ -769,16 +776,3 @@ SUB __Ed_ExecuteAction (actionCode AS LONG, shouldQuit AS _BYTE)
         __Ed_UpdateWindowTitle
     END IF
 END SUB
-
-'$INCLUDE:'ANSIPrint.bm'
-'$INCLUDE:'Asc.bm'
-'$INCLUDE:'BitmapFont.bm'
-'$INCLUDE:'Bounds2f.bm'
-'$INCLUDE:'EditorUI.bm'
-'$INCLUDE:'Input.bm'
-'$INCLUDE:'Math.bm'
-'$INCLUDE:'Pathname.bm'
-'$INCLUDE:'String.bm'
-'$INCLUDE:'Time.bm'
-'$INCLUDE:'TUI.bm'
-'$INCLUDE:'Vector2f.bm'

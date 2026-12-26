@@ -20,7 +20,7 @@ CONST __EDITOR_LOGO_ROWS& = 30&
 CONST __EDITOR_HALF_W! = EDITOR_SCREEN_W / 2!
 CONST __EDITOR_HALF_H! = EDITOR_SCREEN_H / 2!
 
-''' @brief Renders the friend's embedded base64 ANSI art logo once onto a cached 32-bpp software image.
+''' @brief Renders the embedded base64 ANSI art logo once onto a cached 32-bpp software image.
 ''' @return Image handle (< -1) with black background made transparent, or 0 on allocation failure.
 FUNCTION EditorUI_CreateAnsiLogo () AS LONG
     CONST __EDITOR_LOGO_DATA = _
