@@ -5,8 +5,6 @@
 
 $INCLUDEONCE
 
-'$INCLUDE:'Common.bi'
-'$INCLUDE:'Types.bi'
 '$INCLUDE:'File.bi'
 '$INCLUDE:'Vector2i.bi'
 
@@ -174,7 +172,7 @@ FUNCTION PSF1_LoadFontFromMemory%% (buffer AS STRING, psf AS PSF1Type)
     psf.bitmap = MID$(buffer, 5, 256 * i) ' the bitmap data
 
     ' Set this as the default font if nothing is loaded
-    IF __CurPSF.size.x = 0 OR __CurPSF.size.y = 0 OR LEN(__CurPSF.bitmap) = NULL THEN __CurPSF = psf
+    IF __CurPSF.size.x = 0 OR __CurPSF.size.y = 0 OR LEN(__CurPSF.bitmap) = 0 THEN __CurPSF = psf
 
     PSF1_LoadFontFromMemory = _TRUE
 END FUNCTION
@@ -192,7 +190,7 @@ SUB PSF1_SetFontHeight (h AS _UNSIGNED _BYTE)
     SHARED __CurPSF AS PSF1Type
     __CurPSF.size.x = PSF1_FONT_WIDTH ' the width is always 8 for PSFv1
     __CurPSF.size.y = h ' change the font height
-    __CurPSF.bitmap = STRING$(256 * __CurPSF.size.y, NULL) ' just allocate enough space for the bitmap
+    __CurPSF.bitmap = STRING$(256 * __CurPSF.size.y, _ASC_NUL) ' just allocate enough space for the bitmap
 
     ' Load default glyphs
     DIM i AS LONG: FOR i = 0 TO 255
@@ -337,7 +335,7 @@ FUNCTION PSF1_SaveFont%% (fileName AS STRING)
         PUT hFile, , buffer
 
         ' Write mode as zero
-        buffer = CHR$(NULL)
+        buffer = CHR$(_ASC_NUL)
         PUT hFile, , buffer
 
         ' Write font height

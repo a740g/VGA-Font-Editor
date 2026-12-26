@@ -1,0 +1,106 @@
+'-----------------------------------------------------------------------------------------------------------------------
+' ASCII character classification and conversion routines
+' Copyright (c) 2026 Samuel Gomes
+'-----------------------------------------------------------------------------------------------------------------------
+
+$INCLUDEONCE
+
+'$INCLUDE:'Asc.bi'
+
+''' @brief Converts a character to lowercase.
+''' @param c The ASCII code of the character to convert.
+''' @return The ASCII code of the lowercase character.
+FUNCTION Asc_ToLowercase (c AS _UNSIGNED _BYTE) AS _UNSIGNED _BYTE
+    Asc_ToLowercase = _IIF(c >= ASC_UPPER_A _ANDALSO c <= ASC_UPPER_Z, c + 32, c)
+END FUNCTION
+
+''' @brief Converts a character to uppercase.
+''' @param c The ASCII code of the character to convert.
+''' @return The ASCII code of the uppercase character.
+FUNCTION Asc_ToUppercase (c AS _UNSIGNED _BYTE) AS _UNSIGNED _BYTE
+    Asc_ToUppercase = _IIF(c >= ASC_LOWER_A _ANDALSO c <= ASC_LOWER_Z, c - 32, c)
+END FUNCTION
+
+''' @brief Checks if a character is alphanumeric.
+''' @param c The ASCII code of the character to check.
+''' @return _TRUE if the character is alphanumeric, _FALSE otherwise.
+FUNCTION Asc_IsAlphanumeric (c AS _UNSIGNED _BYTE) AS _BYTE
+    Asc_IsAlphanumeric = (c >= ASC_0 _ANDALSO c <= ASC_9) _ORELSE (c >= ASC_UPPER_A _ANDALSO c <= ASC_UPPER_Z) _ORELSE (c >= ASC_LOWER_A _ANDALSO c <= ASC_LOWER_Z)
+END FUNCTION
+
+''' @brief Checks if a character is alphabetic.
+''' @param c The ASCII code of the character to check.
+''' @return _TRUE if the character is alphabetic, _FALSE otherwise.
+FUNCTION Asc_IsAlphabetic (c AS _UNSIGNED _BYTE) AS _BYTE
+    Asc_IsAlphabetic = (c >= ASC_UPPER_A _ANDALSO c <= ASC_UPPER_Z) _ORELSE (c >= ASC_LOWER_A _ANDALSO c <= ASC_LOWER_Z)
+END FUNCTION
+
+''' @brief Checks if a character is lowercase.
+''' @param c The ASCII code of the character to check.
+''' @return _TRUE if the character is lowercase, _FALSE otherwise.
+FUNCTION Asc_IsLowercase (c AS _UNSIGNED _BYTE) AS _BYTE
+    Asc_IsLowercase = c >= ASC_LOWER_A _ANDALSO c <= ASC_LOWER_Z
+END FUNCTION
+
+''' @brief Checks if a character is uppercase.
+''' @param c The ASCII code of the character to check.
+''' @return _TRUE if the character is uppercase, _FALSE otherwise.
+FUNCTION Asc_IsUppercase (c AS _UNSIGNED _BYTE) AS _BYTE
+    Asc_IsUppercase = c >= ASC_UPPER_A _ANDALSO c <= ASC_UPPER_Z
+END FUNCTION
+
+''' @brief Checks if a character is a decimal digit.
+''' @param c The ASCII code of the character to check.
+''' @return _TRUE if the character is a decimal digit, _FALSE otherwise.
+FUNCTION Asc_IsDecimalDigit (c AS _UNSIGNED _BYTE) AS _BYTE
+    Asc_IsDecimalDigit = c >= ASC_0 _ANDALSO c <= ASC_9
+END FUNCTION
+
+''' @brief Checks if a character is a hexadecimal digit.
+''' @param c The ASCII code of the character to check.
+''' @return _TRUE if the character is a hexadecimal digit, _FALSE otherwise.
+FUNCTION Asc_IsHexadecimalDigit (c AS _UNSIGNED _BYTE) AS _BYTE
+    Asc_IsHexadecimalDigit = (c >= ASC_0 _ANDALSO c <= ASC_9) _ORELSE (c >= ASC_UPPER_A _ANDALSO c <= ASC_UPPER_F) _ORELSE (c >= ASC_LOWER_A _ANDALSO c <= ASC_LOWER_F)
+END FUNCTION
+
+''' @brief Checks if a character is an octal digit.
+''' @param c The ASCII code of the character to check.
+''' @return _TRUE if the character is an octal digit, _FALSE otherwise.
+FUNCTION Asc_IsOctalDigit (c AS _UNSIGNED _BYTE) AS _BYTE
+    Asc_IsOctalDigit = c >= ASC_0 _ANDALSO c <= ASC_7
+END FUNCTION
+
+''' @brief Checks if a character is a binary digit.
+''' @param c The ASCII code of the character to check.
+''' @return _TRUE if the character is a binary digit, _FALSE otherwise.
+FUNCTION Asc_IsBinaryDigit (c AS _UNSIGNED _BYTE) AS _BYTE
+    Asc_IsBinaryDigit = c = ASC_0 _ORELSE c = ASC_1
+END FUNCTION
+
+''' @brief Checks if a character is a control character.
+''' @param c The ASCII code of the character to check.
+''' @return _TRUE if the character is a control character, _FALSE otherwise.
+FUNCTION Asc_IsControlCharacter (c AS _UNSIGNED _BYTE) AS _BYTE
+    Asc_IsControlCharacter = c < _ASC_SPACE _ORELSE c = _ASC_DEL
+END FUNCTION
+
+''' @brief Checks if a character is whitespace.
+''' @param c The ASCII code of the character to check.
+''' @return _TRUE if the character is whitespace, _FALSE otherwise.
+FUNCTION Asc_IsWhitespace (c AS _UNSIGNED _BYTE) AS _BYTE
+    Asc_IsWhitespace = c = _ASC_SPACE _ORELSE c = _ASC_HT _ORELSE c = _ASC_LF _ORELSE c = _ASC_VT _ORELSE c = _ASC_FF _ORELSE c = _ASC_CR
+END FUNCTION
+
+''' @brief Checks if a character is blank (space or horizontal tab).
+''' @param c The ASCII code of the character to check.
+''' @return _TRUE if the character is blank, _FALSE otherwise.
+FUNCTION Asc_IsBlank (c AS _UNSIGNED _BYTE) AS _BYTE
+    Asc_IsBlank = c = _ASC_SPACE _ORELSE c = _ASC_HT
+END FUNCTION
+
+''' @brief Checks if a character is punctuation.
+''' @param c The ASCII code of the character to check.
+''' @return _TRUE if the character is punctuation, _FALSE otherwise.
+FUNCTION Asc_IsPunctuation (c AS _UNSIGNED _BYTE) AS _BYTE
+    Asc_IsPunctuation = (c >= _ASC_EXCLAMATION _ANDALSO c <= _ASC_FORWARDSLASH) _ORELSE (c >= _ASC_COLON _ANDALSO c <= _ASC_ATSIGN) _ORELSE (c >= _ASC_LEFTSQUAREBRACKET _ANDALSO c <= _ASC_GRAVE) _ORELSE (c >= _ASC_LEFTCURLYBRACKET _ANDALSO c <= _ASC_TILDE)
+END FUNCTION

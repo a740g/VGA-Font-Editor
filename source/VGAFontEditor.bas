@@ -25,11 +25,15 @@ $RESIZE:SMOOTH
 
 $COLOR:32
 
-'$INCLUDE:'BitwiseOps.bi'
-'$INCLUDE:'InputManager.bi'
+'$INCLUDE:'Math.bi'
+'$INCLUDE:'Vector2f.bm'
+'$INCLUDE:'Bounds2f.bm'
+'$INCLUDE:'String.bi'
+'$INCLUDE:'Pathname.bm'
+'$INCLUDE:'File.bm'
+'$INCLUDE:'Input.bm'
 '$INCLUDE:'ANSIPrint.bi'
 '$INCLUDE:'VGAFont.bi'
-'$INCLUDE:'Resource.bi'
 
 CONST APP_NAME = "VGA Font Editor"
 ' Program events
@@ -135,6 +139,12 @@ FUNCTION OnWelcomeScreen%%
         "cTRjr5G6DnozIv+79A8QGpjU"
     CONST SIZE_VGA_FONT_EDITOR_LOGO_3_ANS_3737& = 3737&
 
+    TYPE Vector3f
+        x AS SINGLE
+        y AS SINGLE
+        z AS SINGLE
+    END TYPE
+
     ' Save the current destination
     DIM oldDest AS LONG: oldDest = _DEST
 
@@ -151,17 +161,17 @@ FUNCTION OnWelcomeScreen%%
     ' Capture rendered image to another image
     DIM imgANSI AS LONG: imgANSI = _NEWIMAGE(80 * PSF1_FONT_WIDTH, 30 * 16, 32)
     _PUTIMAGE (0, 0), img, imgANSI ' any excess height will simply get clipped
-    _CLEARCOLOR BGRA_BLACK, imgANSI ' set all black pixels to be transparent
+    _CLEARCOLOR Black, imgANSI ' set all black pixels to be transparent
 
     ' Render the menu
     CLS , _RGBA32(255, 255, 255, 102) ' clear the image to a translucent white
     _PRINTMODE _KEEPBACKGROUND
-    COLOR , BGRA_BLACK
-    COLOR BGRA_LIME: PRINT "F1";: COLOR BGRA_LIGHTGRAY: PRINT " ............";: COLOR BGRA_YELLOW: PRINT " LOAD"
-    COLOR BGRA_LIME: PRINT "F2";: COLOR BGRA_LIGHTGRAY: PRINT " .............";: COLOR BGRA_YELLOW: PRINT " NEW"
-    COLOR BGRA_LIME: PRINT "F3";: COLOR BGRA_LIGHTGRAY: PRINT " ..........";: COLOR BGRA_YELLOW: PRINT " IMPORT"
-    COLOR BGRA_LIME: PRINT "ENTER";: COLOR BGRA_LIGHTGRAY: PRINT " .......";: COLOR BGRA_YELLOW: PRINT " CHOOSE"
-    COLOR BGRA_LIME: PRINT "ESC";: COLOR BGRA_LIGHTGRAY: PRINT " ...........";: COLOR BGRA_YELLOW: PRINT " QUIT"
+    COLOR , Black
+    COLOR Lime: PRINT "F1";: COLOR LightGray: PRINT " ............";: COLOR Yellow: PRINT " LOAD"
+    COLOR Lime: PRINT "F2";: COLOR LightGray: PRINT " .............";: COLOR Yellow: PRINT " NEW"
+    COLOR Lime: PRINT "F3";: COLOR LightGray: PRINT " ..........";: COLOR Yellow: PRINT " IMPORT"
+    COLOR Lime: PRINT "ENTER";: COLOR LightGray: PRINT " .......";: COLOR Yellow: PRINT " CHOOSE"
+    COLOR Lime: PRINT "ESC";: COLOR LightGray: PRINT " ...........";: COLOR Yellow: PRINT " QUIT"
 
     ' Capture the rendered image
     DIM imgMenu AS LONG: imgMenu = _NEWIMAGE(20 * PSF1_FONT_WIDTH, 5 * 16, 32)
@@ -195,7 +205,7 @@ FUNCTION OnWelcomeScreen%%
     CONST SCREEN_HALF_HEIGHT = SCREEN_HEIGHT / 2
 
     DO
-        CLS , BGRA_BLACK ' clear the page
+        CLS , Black ' clear the page
 
         FOR i = 1 TO STAR_COUNT
             IF starP(i).x < 0 _ORELSE starP(i).x >= SCREEN_WIDTH _ORELSE starP(i).y < 0 _ORELSE starP(i).y >= SCREEN_HEIGHT THEN
@@ -205,7 +215,7 @@ FUNCTION OnWelcomeScreen%%
                 starC(i) = _RGB32(Math_GetRandomBetween(64, 255), Math_GetRandomBetween(64, 255), Math_GetRandomBetween(64, 255))
             END IF
 
-            Graphics_DrawPixel starP(i).x, starP(i).y, starC(i)
+            PSET (starP(i).x, starP(i).y), starC(i)
 
             starP(i).z = starP(i).z + 0.5!
             starA(i) = starA(i) + 0.005!
@@ -284,8 +294,6 @@ END FUNCTION
 
 ' Imports a font from a raw VGA font dump (like bin2psf.bas)
 FUNCTION ImportRaw%% (fileName AS STRING)
-    DIM h AS LONG: h = File_GetSize(fileName) ' get the file size
-
     DIM buffer AS STRING: buffer = File_Load(fileName) ' load the whole file into memory
 
     ' Set the font data. This also does basic size check and sets the font height
@@ -307,7 +315,7 @@ FUNCTION OnImportAtlas%%
     OnImportAtlas = OnSaveFont
 
     DIM imgFileName AS STRING: imgFileName = _OPENFILEDIALOG$(APP_NAME + ": Import")
-    IF LEN(imgFileName) = NULL THEN
+    IF LEN(imgFileName) = 0 THEN
         IF PSF1_GetFontHeight <= 0 THEN OnImportAtlas = EVENT_NONE ' do nothing if no font file is loaded
         EXIT FUNCTION
     END IF
@@ -409,7 +417,7 @@ FUNCTION OnCommandLine%%
     ' Fetch the file name from the command line
     sFontFile = COMMAND$(1)
 
-    IF LEN(sFontFile) <> NULL THEN
+    IF LEN(sFontFile) <> 0 THEN
         IF _FILEEXISTS(sFontFile) THEN
             ' Read in the font
             DIM psf AS PSF1Type
@@ -440,7 +448,7 @@ FUNCTION OnLoadFont%%
     tmpFilename = _OPENFILEDIALOG$(APP_NAME + ": Open", , "*.psf|*.PSF|*.Psf", "PC Screen Font files")
 
     ' Exit if user canceled
-    IF LEN(tmpFilename) = NULL THEN
+    IF LEN(tmpFilename) = 0 THEN
         IF PSF1_GetFontHeight <= 0 THEN OnLoadFont = EVENT_NONE ' Do nothing if no font file is loaded
         EXIT FUNCTION
     END IF
@@ -466,7 +474,7 @@ FUNCTION OnSaveFont%%
 
     ' Only attempt to save if the font has changed
     IF bFontChanged THEN
-        IF LEN(sFontFile) = NULL THEN
+        IF LEN(sFontFile) = 0 THEN
             ' Check if the user wants to save the new font
             IF _MESSAGEBOX(APP_NAME, "Do you want to save the new font?", "yesno", "question") = 0 THEN EXIT FUNCTION
 
@@ -474,7 +482,7 @@ FUNCTION OnSaveFont%%
             DIM tmpFilename AS STRING: tmpFilename = _SAVEFILEDIALOG$(APP_NAME + ": Save", , "*.psf|*.PSF|*.Psf", "Font files")
 
             ' Exit if user canceled
-            IF LEN(tmpFilename) = NULL THEN EXIT FUNCTION
+            IF LEN(tmpFilename) = 0 THEN EXIT FUNCTION
 
             sFontFile = tmpFilename ' set the font filename
         ELSE
@@ -499,36 +507,36 @@ FUNCTION OnChooseCharacter%%
     DIM ticks AS _UNSIGNED _INTEGER64, blinkState AS _BYTE
 
     ' Save the current tick
-    ticks = Time_GetTicks
+    ticks = Time_GetMilliseconds
 
-    CLS , BGRA_BLACK
+    CLS , Black
 
     ' Show some info
-    COLOR BGRA_AQUA, BGRA_NAVY
+    COLOR Aqua, Navy
     DrawTextBox 43, 1, 80, 30, "Controls"
-    COLOR , BGRA_NAVY
-    LOCATE 3, 47: COLOR BGRA_LIME: PRINT "Left Arrow";: COLOR BGRA_DIMGRAY: PRINT " ......... ";: COLOR BGRA_WHITE: PRINT "Move left";
-    LOCATE 5, 47: COLOR BGRA_LIME: PRINT "Right Arrow";: COLOR BGRA_DIMGRAY: PRINT " ....... ";: COLOR BGRA_WHITE: PRINT "Move right";
-    LOCATE 7, 47: COLOR BGRA_LIME: PRINT "Up Arrow";: COLOR BGRA_DIMGRAY: PRINT " ............. ";: COLOR BGRA_WHITE: PRINT "Move up";
-    LOCATE 9, 47: COLOR BGRA_LIME: PRINT "Down Arrow";: COLOR BGRA_DIMGRAY: PRINT " ......... ";: COLOR BGRA_WHITE: PRINT "Move down";
-    LOCATE 11, 47: COLOR BGRA_LIME: PRINT "Mouse Pointer";: COLOR BGRA_DIMGRAY: PRINT " ......... ";: COLOR BGRA_WHITE: PRINT "Select";
-    LOCATE 13, 47: COLOR BGRA_LIME: PRINT "Left Button";: COLOR BGRA_DIMGRAY: PRINT " ... ";: COLOR BGRA_WHITE: PRINT "Edit character";
-    LOCATE 15, 47: COLOR BGRA_LIME: PRINT "Right Button";: COLOR BGRA_DIMGRAY: PRINT " .. ";: COLOR BGRA_WHITE: PRINT "Edit character";
-    LOCATE 17, 47: COLOR BGRA_LIME: PRINT "Enter";: COLOR BGRA_DIMGRAY: PRINT " ......... ";: COLOR BGRA_WHITE: PRINT "Edit character";
-    LOCATE 19, 47: COLOR BGRA_LIME: PRINT "F1";: COLOR BGRA_DIMGRAY: PRINT " ................. ";: COLOR BGRA_WHITE: PRINT "Load font";
-    LOCATE 21, 47: COLOR BGRA_LIME: PRINT "F2";: COLOR BGRA_DIMGRAY: PRINT " .................. ";: COLOR BGRA_WHITE: PRINT "New font";
-    LOCATE 23, 47: COLOR BGRA_LIME: PRINT "F9";: COLOR BGRA_DIMGRAY: PRINT " ................. ";: COLOR BGRA_WHITE: PRINT "Save font";
-    LOCATE 25, 47: COLOR BGRA_LIME: PRINT "F5";: COLOR BGRA_DIMGRAY: PRINT " .............. ";: COLOR BGRA_WHITE: PRINT "Show preview";
-    LOCATE 27, 47: COLOR BGRA_LIME: PRINT "Escape";: COLOR BGRA_DIMGRAY: PRINT " ............. ";: COLOR BGRA_WHITE: PRINT "Main menu";
+    COLOR , Navy
+    LOCATE 3, 47: COLOR Lime: PRINT "Left Arrow";: COLOR DimGray: PRINT " ......... ";: COLOR White: PRINT "Move left";
+    LOCATE 5, 47: COLOR Lime: PRINT "Right Arrow";: COLOR DimGray: PRINT " ....... ";: COLOR White: PRINT "Move right";
+    LOCATE 7, 47: COLOR Lime: PRINT "Up Arrow";: COLOR DimGray: PRINT " ............. ";: COLOR White: PRINT "Move up";
+    LOCATE 9, 47: COLOR Lime: PRINT "Down Arrow";: COLOR DimGray: PRINT " ......... ";: COLOR White: PRINT "Move down";
+    LOCATE 11, 47: COLOR Lime: PRINT "Mouse Pointer";: COLOR DimGray: PRINT " ......... ";: COLOR White: PRINT "Select";
+    LOCATE 13, 47: COLOR Lime: PRINT "Left Button";: COLOR DimGray: PRINT " ... ";: COLOR White: PRINT "Edit character";
+    LOCATE 15, 47: COLOR Lime: PRINT "Right Button";: COLOR DimGray: PRINT " .. ";: COLOR White: PRINT "Edit character";
+    LOCATE 17, 47: COLOR Lime: PRINT "Enter";: COLOR DimGray: PRINT " ......... ";: COLOR White: PRINT "Edit character";
+    LOCATE 19, 47: COLOR Lime: PRINT "F1";: COLOR DimGray: PRINT " ................. ";: COLOR White: PRINT "Load font";
+    LOCATE 21, 47: COLOR Lime: PRINT "F2";: COLOR DimGray: PRINT " .................. ";: COLOR White: PRINT "New font";
+    LOCATE 23, 47: COLOR Lime: PRINT "F9";: COLOR DimGray: PRINT " ................. ";: COLOR White: PRINT "Save font";
+    LOCATE 25, 47: COLOR Lime: PRINT "F5";: COLOR DimGray: PRINT " .............. ";: COLOR White: PRINT "Show preview";
+    LOCATE 27, 47: COLOR Lime: PRINT "Escape";: COLOR DimGray: PRINT " ............. ";: COLOR White: PRINT "Main menu";
 
     ' Draw the main character set area
-    COLOR BGRA_WHITE, BGRA_DIMGRAY
+    COLOR White, DimGray
     DrawTextBox 1, 1, 42, 30, "Select a character to edit"
 
     DIM AS LONG x, y
 
     ' Draw the characters
-    COLOR BGRA_YELLOW, BGRA_NAVY
+    COLOR Yellow, Navy
     FOR y = 0 TO 7
         FOR x = 0 TO 31
             PSF1_DrawCharacter 32 * y + x, 9 + x * (PSF1_GetFontWidth + 2), 32 + y * (PSF1_GetFontHeight + 2)
@@ -544,10 +552,10 @@ FUNCTION OnChooseCharacter%%
         IF _MOUSEINPUT THEN
             IF GetMouseOverCharPosiion(x, y) THEN
                 ' Turn off the current highlight
-                DrawCharSelector xp, yp, BGRA_DIMGRAY
+                DrawCharSelector xp, yp, DimGray
                 xp = x
                 yp = y
-                DrawCharSelector xp, yp, BGRA_WHITE
+                DrawCharSelector xp, yp, White
 
                 ' Also check for mouse click
                 IF _MOUSEBUTTON(1) _ORELSE _MOUSEBUTTON(2) THEN
@@ -564,28 +572,28 @@ FUNCTION OnChooseCharacter%%
 
         SELECT CASE in
             CASE _KEY_LEFT
-                DrawCharSelector xp, yp, BGRA_DIMGRAY
+                DrawCharSelector xp, yp, DimGray
                 xp = xp - 1
                 IF xp < 0 THEN xp = 31
-                DrawCharSelector xp, yp, BGRA_WHITE
+                DrawCharSelector xp, yp, White
 
             CASE _KEY_RIGHT
-                DrawCharSelector xp, yp, BGRA_DIMGRAY
+                DrawCharSelector xp, yp, DimGray
                 xp = xp + 1
                 IF xp > 31 THEN xp = 0
-                DrawCharSelector xp, yp, BGRA_WHITE
+                DrawCharSelector xp, yp, White
 
             CASE _KEY_UP
-                DrawCharSelector xp, yp, BGRA_DIMGRAY
+                DrawCharSelector xp, yp, DimGray
                 yp = yp - 1
                 IF yp < 0 THEN yp = 7
-                DrawCharSelector xp, yp, BGRA_WHITE
+                DrawCharSelector xp, yp, White
 
             CASE _KEY_DOWN
-                DrawCharSelector xp, yp, BGRA_DIMGRAY
+                DrawCharSelector xp, yp, DimGray
                 yp = yp + 1
                 IF yp > 7 THEN yp = 0
-                DrawCharSelector xp, yp, BGRA_WHITE
+                DrawCharSelector xp, yp, White
 
             CASE _KEY_ENTER
                 ubFontCharacter = 32 * yp + xp
@@ -614,14 +622,14 @@ FUNCTION OnChooseCharacter%%
 
             CASE ELSE
                 ' Blink the selector at regular intervals
-                IF Time_GetTicks - ticks > BLINK_TICKS THEN
-                    ticks = Time_GetTicks
+                IF Time_GetMilliseconds - ticks > BLINK_TICKS THEN
+                    ticks = Time_GetMilliseconds
                     blinkState = NOT blinkState
 
                     IF blinkState THEN
-                        DrawCharSelector xp, yp, BGRA_WHITE
+                        DrawCharSelector xp, yp, White
                     ELSE
-                        DrawCharSelector xp, yp, BGRA_DIMGRAY
+                        DrawCharSelector xp, yp, DimGray
                     END IF
                 END IF
         END SELECT
@@ -639,43 +647,43 @@ FUNCTION OnEditCharacter%%
     DIM ticks AS _UNSIGNED _INTEGER64, blinkState AS _BYTE
 
     ' Save the current tick
-    ticks = Time_GetTicks
+    ticks = Time_GetMilliseconds
 
-    CLS , BGRA_BLACK
+    CLS , Black
 
     ' Show some info
-    COLOR BGRA_AQUA, BGRA_NAVY
+    COLOR Aqua, Navy
     DrawTextBox 43, 1, 80, 30, "Controls"
-    COLOR , BGRA_NAVY
-    LOCATE 4, 47: COLOR BGRA_LIME: PRINT "Left Arrow";: COLOR BGRA_DIMGRAY: PRINT " ......... ";: COLOR BGRA_WHITE: PRINT "Move left"
-    LOCATE 5, 47: COLOR BGRA_LIME: PRINT "Right Arrow";: COLOR BGRA_DIMGRAY: PRINT " ....... ";: COLOR BGRA_WHITE: PRINT "Move right"
-    LOCATE 6, 47: COLOR BGRA_LIME: PRINT "Up Arrow";: COLOR BGRA_DIMGRAY: PRINT " ............. ";: COLOR BGRA_WHITE: PRINT "Move up"
-    LOCATE 7, 47: COLOR BGRA_LIME: PRINT "Down Arrow";: COLOR BGRA_DIMGRAY: PRINT " ......... ";: COLOR BGRA_WHITE: PRINT "Move down"
-    LOCATE 8, 47: COLOR BGRA_LIME: PRINT "Mouse Pointer";: COLOR BGRA_DIMGRAY: PRINT " ......... ";: COLOR BGRA_WHITE: PRINT "Select"
-    LOCATE 9, 47: COLOR BGRA_LIME: PRINT "Left Button";: COLOR BGRA_DIMGRAY: PRINT " ......... ";: COLOR BGRA_WHITE: PRINT "Pixel on"
-    LOCATE 10, 47: COLOR BGRA_LIME: PRINT "Right Button";: COLOR BGRA_DIMGRAY: PRINT " ....... ";: COLOR BGRA_WHITE: PRINT "Pixel off"
-    LOCATE 11, 47: COLOR BGRA_LIME: PRINT "Spacebar";: COLOR BGRA_DIMGRAY: PRINT " ........ ";: COLOR BGRA_WHITE: PRINT "Toggle pixel"
-    LOCATE 12, 47: COLOR BGRA_LIME: PRINT "Delete";: COLOR BGRA_DIMGRAY: PRINT " ................. ";: COLOR BGRA_WHITE: PRINT "Clear"
-    LOCATE 13, 47: COLOR BGRA_LIME: PRINT "Insert";: COLOR BGRA_DIMGRAY: PRINT " .................. ";: COLOR BGRA_WHITE: PRINT "Fill"
-    LOCATE 14, 47: COLOR BGRA_LIME: PRINT "X";: COLOR BGRA_DIMGRAY: PRINT " ........................ ";: COLOR BGRA_WHITE: PRINT "Cut"
-    LOCATE 15, 47: COLOR BGRA_LIME: PRINT "C";: COLOR BGRA_DIMGRAY: PRINT " ....................... ";: COLOR BGRA_WHITE: PRINT "Copy"
-    LOCATE 16, 47: COLOR BGRA_LIME: PRINT "P";: COLOR BGRA_DIMGRAY: PRINT " ...................... ";: COLOR BGRA_WHITE: PRINT "Paste"
-    LOCATE 17, 47: COLOR BGRA_LIME: PRINT "H";: COLOR BGRA_DIMGRAY: PRINT " ............ ";: COLOR BGRA_WHITE: PRINT "Flip horizontal"
-    LOCATE 18, 47: COLOR BGRA_LIME: PRINT "V";: COLOR BGRA_DIMGRAY: PRINT " .............. ";: COLOR BGRA_WHITE: PRINT "Flip vertical"
-    LOCATE 19, 47: COLOR BGRA_LIME: PRINT "I";: COLOR BGRA_DIMGRAY: PRINT " ..................... ";: COLOR BGRA_WHITE: PRINT "Invert"
-    LOCATE 20, 47: COLOR BGRA_LIME: PRINT "A";: COLOR BGRA_DIMGRAY: PRINT " ............ ";: COLOR BGRA_WHITE: PRINT "Horizontal line"
-    LOCATE 21, 47: COLOR BGRA_LIME: PRINT "W";: COLOR BGRA_DIMGRAY: PRINT " .............. ";: COLOR BGRA_WHITE: PRINT "Vertical line"
-    LOCATE 22, 47: COLOR BGRA_LIME: PRINT "Home";: COLOR BGRA_DIMGRAY: PRINT " .............. ";: COLOR BGRA_WHITE: PRINT "Slide left"
-    LOCATE 23, 47: COLOR BGRA_LIME: PRINT "End";: COLOR BGRA_DIMGRAY: PRINT " .............. ";: COLOR BGRA_WHITE: PRINT "Slide right"
-    LOCATE 24, 47: COLOR BGRA_LIME: PRINT "Page Up";: COLOR BGRA_DIMGRAY: PRINT " ............. ";: COLOR BGRA_WHITE: PRINT "Slide up"
-    LOCATE 25, 47: COLOR BGRA_LIME: PRINT "Page Down";: COLOR BGRA_DIMGRAY: PRINT " ......... ";: COLOR BGRA_WHITE: PRINT "Slide down"
-    LOCATE 26, 47: COLOR BGRA_LIME: PRINT "Enter";: COLOR BGRA_DIMGRAY: PRINT " .......... ";: COLOR BGRA_WHITE: PRINT "Save & return"
-    LOCATE 27, 47: COLOR BGRA_LIME: PRINT "Escape";: COLOR BGRA_DIMGRAY: PRINT " ....... ";: COLOR BGRA_WHITE: PRINT "Cancel & return"
+    COLOR , Navy
+    LOCATE 4, 47: COLOR Lime: PRINT "Left Arrow";: COLOR DimGray: PRINT " ......... ";: COLOR White: PRINT "Move left"
+    LOCATE 5, 47: COLOR Lime: PRINT "Right Arrow";: COLOR DimGray: PRINT " ....... ";: COLOR White: PRINT "Move right"
+    LOCATE 6, 47: COLOR Lime: PRINT "Up Arrow";: COLOR DimGray: PRINT " ............. ";: COLOR White: PRINT "Move up"
+    LOCATE 7, 47: COLOR Lime: PRINT "Down Arrow";: COLOR DimGray: PRINT " ......... ";: COLOR White: PRINT "Move down"
+    LOCATE 8, 47: COLOR Lime: PRINT "Mouse Pointer";: COLOR DimGray: PRINT " ......... ";: COLOR White: PRINT "Select"
+    LOCATE 9, 47: COLOR Lime: PRINT "Left Button";: COLOR DimGray: PRINT " ......... ";: COLOR White: PRINT "Pixel on"
+    LOCATE 10, 47: COLOR Lime: PRINT "Right Button";: COLOR DimGray: PRINT " ....... ";: COLOR White: PRINT "Pixel off"
+    LOCATE 11, 47: COLOR Lime: PRINT "Spacebar";: COLOR DimGray: PRINT " ........ ";: COLOR White: PRINT "Toggle pixel"
+    LOCATE 12, 47: COLOR Lime: PRINT "Delete";: COLOR DimGray: PRINT " ................. ";: COLOR White: PRINT "Clear"
+    LOCATE 13, 47: COLOR Lime: PRINT "Insert";: COLOR DimGray: PRINT " .................. ";: COLOR White: PRINT "Fill"
+    LOCATE 14, 47: COLOR Lime: PRINT "X";: COLOR DimGray: PRINT " ........................ ";: COLOR White: PRINT "Cut"
+    LOCATE 15, 47: COLOR Lime: PRINT "C";: COLOR DimGray: PRINT " ....................... ";: COLOR White: PRINT "Copy"
+    LOCATE 16, 47: COLOR Lime: PRINT "P";: COLOR DimGray: PRINT " ...................... ";: COLOR White: PRINT "Paste"
+    LOCATE 17, 47: COLOR Lime: PRINT "H";: COLOR DimGray: PRINT " ............ ";: COLOR White: PRINT "Flip horizontal"
+    LOCATE 18, 47: COLOR Lime: PRINT "V";: COLOR DimGray: PRINT " .............. ";: COLOR White: PRINT "Flip vertical"
+    LOCATE 19, 47: COLOR Lime: PRINT "I";: COLOR DimGray: PRINT " ..................... ";: COLOR White: PRINT "Invert"
+    LOCATE 20, 47: COLOR Lime: PRINT "A";: COLOR DimGray: PRINT " ............ ";: COLOR White: PRINT "Horizontal line"
+    LOCATE 21, 47: COLOR Lime: PRINT "W";: COLOR DimGray: PRINT " .............. ";: COLOR White: PRINT "Vertical line"
+    LOCATE 22, 47: COLOR Lime: PRINT "Home";: COLOR DimGray: PRINT " .............. ";: COLOR White: PRINT "Slide left"
+    LOCATE 23, 47: COLOR Lime: PRINT "End";: COLOR DimGray: PRINT " .............. ";: COLOR White: PRINT "Slide right"
+    LOCATE 24, 47: COLOR Lime: PRINT "Page Up";: COLOR DimGray: PRINT " ............. ";: COLOR White: PRINT "Slide up"
+    LOCATE 25, 47: COLOR Lime: PRINT "Page Down";: COLOR DimGray: PRINT " ......... ";: COLOR White: PRINT "Slide down"
+    LOCATE 26, 47: COLOR Lime: PRINT "Enter";: COLOR DimGray: PRINT " .......... ";: COLOR White: PRINT "Save & return"
+    LOCATE 27, 47: COLOR Lime: PRINT "Escape";: COLOR DimGray: PRINT " ....... ";: COLOR White: PRINT "Cancel & return"
 
     ' Draw the main character set area
-    COLOR BGRA_WHITE, BGRA_DIMGRAY
+    COLOR White, DimGray
     DrawTextBox 1, 1, 42, 30, _TRIM$(STR$(ubFontCharacter) + ": " + CHR$(ubFontCharacter))
-    LOCATE 2, 27: COLOR BGRA_NAVY, BGRA_YELLOW: PRINT "Demonstration:";
+    LOCATE 2, 27: COLOR Navy, Yellow: PRINT "Demonstration:";
 
     ' Save a copy of this character
     DIM cpy AS STRING: cpy = PSF1_GetGlyphBitmap(ubFontCharacter)
@@ -694,10 +702,10 @@ FUNCTION OnEditCharacter%%
         IF _MOUSEINPUT THEN
             IF GetMouseOverCellPosition(x, y) THEN
                 ' Turn off the current highlight
-                DrawCellSelector xp, yp, BGRA_DIMGRAY
+                DrawCellSelector xp, yp, DimGray
                 xp = x
                 yp = y
-                DrawCellSelector xp, yp, BGRA_WHITE
+                DrawCellSelector xp, yp, White
 
                 ' Also check for mouse click
                 IF _MOUSEBUTTON(1) THEN
@@ -722,30 +730,30 @@ FUNCTION OnEditCharacter%%
 
         SELECT CASE in
             CASE _KEY_LEFT ' Move left
-                DrawCellSelector xp, yp, BGRA_DIMGRAY
+                DrawCellSelector xp, yp, DimGray
                 xp = xp - 1
                 IF xp < 0 THEN xp = PSF1_GetFontWidth - 1
-                DrawCellSelector xp, yp, BGRA_WHITE
+                DrawCellSelector xp, yp, White
 
             CASE _KEY_RIGHT ' Move right
-                DrawCellSelector xp, yp, BGRA_DIMGRAY
+                DrawCellSelector xp, yp, DimGray
                 xp = xp + 1
                 IF xp >= PSF1_GetFontWidth THEN xp = 0
-                DrawCellSelector xp, yp, BGRA_WHITE
+                DrawCellSelector xp, yp, White
 
             CASE _KEY_UP ' Move up
-                DrawCellSelector xp, yp, BGRA_DIMGRAY
+                DrawCellSelector xp, yp, DimGray
                 yp = yp - 1
                 IF yp < 0 THEN yp = PSF1_GetFontHeight - 1
-                DrawCellSelector xp, yp, BGRA_WHITE
+                DrawCellSelector xp, yp, White
 
             CASE _KEY_DOWN ' Move down
-                DrawCellSelector xp, yp, BGRA_DIMGRAY
+                DrawCellSelector xp, yp, DimGray
                 yp = yp + 1
                 IF yp >= PSF1_GetFontHeight THEN yp = 0
-                DrawCellSelector xp, yp, BGRA_WHITE
+                DrawCellSelector xp, yp, White
 
-            CASE KEY_SPACE ' Toggle pixel
+            CASE INPUT_KEY_SPACE ' Toggle pixel
                 ' Flag font changed
                 bFontChanged = _TRUE
 
@@ -757,7 +765,7 @@ FUNCTION OnEditCharacter%%
                 ' Flag font changed
                 bFontChanged = _TRUE
 
-                PSF1_SetGlyphBitmap ubFontCharacter, STRING$(PSF1_GetFontHeight, NULL)
+                PSF1_SetGlyphBitmap ubFontCharacter, STRING$(PSF1_GetFontHeight, _ASC_NUL)
                 DrawCharBitmap ubFontCharacter
                 DrawDemo
 
@@ -769,19 +777,19 @@ FUNCTION OnEditCharacter%%
                 DrawCharBitmap ubFontCharacter
                 DrawDemo
 
-            CASE KEY_LOWER_X, KEY_UPPER_X ' Cut
+            CASE INPUT_KEY_LOWER_X, INPUT_KEY_UPPER_X ' Cut
                 ' Flag font changed
                 bFontChanged = _TRUE
 
                 sClipboard = PSF1_GetGlyphBitmap(ubFontCharacter)
-                PSF1_SetGlyphBitmap ubFontCharacter, STRING$(PSF1_GetFontHeight, NULL)
+                PSF1_SetGlyphBitmap ubFontCharacter, STRING$(PSF1_GetFontHeight, _ASC_NUL)
                 DrawCharBitmap ubFontCharacter
                 DrawDemo
 
-            CASE KEY_LOWER_C, KEY_UPPER_C ' Copy
+            CASE INPUT_KEY_LOWER_C, INPUT_KEY_UPPER_C ' Copy
                 sClipboard = PSF1_GetGlyphBitmap(ubFontCharacter)
 
-            CASE KEY_LOWER_P, KEY_UPPER_P ' Paste
+            CASE INPUT_KEY_LOWER_P, INPUT_KEY_UPPER_P ' Paste
                 ' Flag font changed
                 bFontChanged = _TRUE
 
@@ -789,7 +797,7 @@ FUNCTION OnEditCharacter%%
                 DrawCharBitmap ubFontCharacter
                 DrawDemo
 
-            CASE KEY_LOWER_H, KEY_UPPER_H ' Horizontal flip
+            CASE INPUT_KEY_LOWER_H, INPUT_KEY_UPPER_H ' Horizontal flip
                 ' Flag font changed
                 bFontChanged = _TRUE
 
@@ -801,7 +809,7 @@ FUNCTION OnEditCharacter%%
                 DrawCharBitmap ubFontCharacter
                 DrawDemo
 
-            CASE KEY_LOWER_V, KEY_UPPER_V ' Vertical flip
+            CASE INPUT_KEY_LOWER_V, INPUT_KEY_UPPER_V ' Vertical flip
                 ' Flag font changed
                 bFontChanged = _TRUE
 
@@ -809,7 +817,7 @@ FUNCTION OnEditCharacter%%
                 DrawCharBitmap ubFontCharacter
                 DrawDemo
 
-            CASE KEY_LOWER_I, KEY_UPPER_I ' Invert
+            CASE INPUT_KEY_LOWER_I, INPUT_KEY_UPPER_I ' Invert
                 ' Flag font changed
                 bFontChanged = _TRUE
 
@@ -821,7 +829,7 @@ FUNCTION OnEditCharacter%%
                 DrawCharBitmap ubFontCharacter
                 DrawDemo
 
-            CASE KEY_LOWER_A, KEY_UPPER_A ' Horizontal line
+            CASE INPUT_KEY_LOWER_A, INPUT_KEY_UPPER_A ' Horizontal line
                 ' Flag font changed
                 bFontChanged = _TRUE
 
@@ -831,7 +839,7 @@ FUNCTION OnEditCharacter%%
                 DrawCharBitmap ubFontCharacter
                 DrawDemo
 
-            CASE KEY_LOWER_W, KEY_UPPER_W ' Vertical line
+            CASE INPUT_KEY_LOWER_W, INPUT_KEY_UPPER_W ' Vertical line
                 ' Flag font changed
                 bFontChanged = _TRUE
 
@@ -909,15 +917,15 @@ FUNCTION OnEditCharacter%%
 
             CASE ELSE
                 ' Blink the selector at regular intervals
-                IF Time_GetTicks - ticks > BLINK_TICKS THEN
-                    ticks = Time_GetTicks
+                IF Time_GetMilliseconds - ticks > BLINK_TICKS THEN
+                    ticks = Time_GetMilliseconds
                     blinkState = NOT blinkState
 
                     IF blinkState THEN
-                        DrawCellSelector xp, yp, BGRA_WHITE
+                        DrawCellSelector xp, yp, White
                         IF bFontChanged THEN SetWindowTitle ' update the title only if the user changed the glyph
                     ELSE
-                        DrawCellSelector xp, yp, BGRA_DIMGRAY
+                        DrawCellSelector xp, yp, DimGray
                     END IF
                 END IF
         END SELECT
@@ -932,16 +940,16 @@ END FUNCTION
 
 ' Draws a preview screen using the loaded font
 FUNCTION OnShowPreview%%
-    CLS , BGRA_BLACK
+    CLS , Black
 
     ClearInput
 
     ' Draw a box on the screen
-    COLOR BGRA_AQUA, BGRA_NAVY
+    COLOR Aqua, Navy
     DrawTextBox 1, 1, 80, 30, "Preview"
 
     ' Draw the body
-    COLOR BGRA_WHITE, BGRA_NAVY
+    COLOR White, Navy
     PSF1_DrawString "This Fox has a longing for grapes:", PSF1_GetFontWidth * 2, PSF1_GetFontHeight * 3
     PSF1_DrawString "He jumps, but the bunch still escapes.", PSF1_GetFontWidth * 2, PSF1_GetFontHeight * 4
     PSF1_DrawString "So he goes away sour;", PSF1_GetFontWidth * 2, PSF1_GetFontHeight * 5
@@ -968,9 +976,9 @@ SUB SetWindowTitle
     DIM windowTitle AS STRING
 
     ' First check if we have loaded a font file
-    IF LEN(sFontFile) <> NULL THEN ' loaded from disk
+    IF LEN(sFontFile) <> 0 THEN ' loaded from disk
         windowTitle = Pathname_GetFileName(sFontFile)
-    ELSEIF bFontChanged _ANDALSO LEN(sFontFile) = NULL THEN ' creating new
+    ELSEIF bFontChanged _ANDALSO LEN(sFontFile) = 0 THEN ' creating new
         windowTitle = "UNTITLED"
     END IF
 
@@ -987,7 +995,7 @@ END SUB
 
 ' Resizes the clipboard to match the font height
 SUB ResizeClipboard
-    sClipboard = LEFT$(sClipboard + STRING$(PSF1_GetFontHeight, NULL), PSF1_GetFontHeight)
+    sClipboard = LEFT$(sClipboard + STRING$(PSF1_GetFontHeight, _ASC_NUL), PSF1_GetFontHeight)
 END SUB
 
 
@@ -1018,7 +1026,7 @@ SUB DrawCharSelector (xp AS LONG, yp AS LONG, c AS _UNSIGNED LONG)
     $CHECKING:OFF
     DIM fw AS LONG: fw = PSF1_GetFontWidth
     DIM fh AS LONG: fh = PSF1_GetFontHeight
-    Graphics_DrawRectangle 8 + xp * (fw + 2), 31 + yp * (fh + 2), 9 + fw + xp * (fw + 2), 32 + fh + yp * (fh + 2), c
+    LINE (8 + xp * (fw + 2), 31 + yp * (fh + 2))-(9 + fw + xp * (fw + 2), 32 + fh + yp * (fh + 2)), c, B
     $CHECKING:ON
 END SUB
 
@@ -1055,7 +1063,7 @@ SUB DrawCellSelector (x AS LONG, y AS LONG, c AS _UNSIGNED LONG)
     $CHECKING:OFF
     DIM w AS LONG: w = x * 14
     DIM h AS LONG: h = y * 14
-    Graphics_DrawRectangle 8 + w, 19 + h, 22 + w, 33 + h, c
+    LINE (8 + w, 19 + h)-(22 + w, 33 + h), c, B
     $CHECKING:ON
 END SUB
 
@@ -1066,9 +1074,9 @@ SUB DrawCharBit (ch AS _UNSIGNED _BYTE, x AS LONG, y AS LONG)
     DIM xp AS LONG: xp = 9 + x * 14
     DIM yp AS LONG: yp = 20 + y * 14
     IF PSF1_GetGlyphPixel(ch, x, y) THEN
-        Graphics_DrawFilledRectangle xp, yp, xp + 12, yp + 12, BGRA_YELLOW
+        LINE (xp, yp)-(xp + 12, yp + 12), Yellow, BF
     ELSE
-        Graphics_DrawFilledRectangle xp, yp, xp + 12, yp + 12, BGRA_NAVY
+        LINE (xp, yp)-(xp + 12, yp + 12), Navy, BF
     END IF
     $CHECKING:ON
 END SUB
@@ -1098,7 +1106,7 @@ SUB DrawDemo
     DIM AS LONG x, y, w, h
     w = PSF1_GetFontWidth
     h = PSF1_GetFontHeight
-    COLOR BGRA_WHITE, BGRA_BLACK
+    COLOR White, Black
     ' Draw the character on the right side using the font rending code
     FOR y = 32 TO 32 + 12 * h STEP h
         FOR x = 208 TO 208 + 13 * w STEP w
@@ -1128,7 +1136,7 @@ SUB DrawTextBox (l AS LONG, t AS LONG, r AS LONG, b AS LONG, sCaption AS STRING)
     LOCATE b, l: PRINT CHR$(192); buffer196; CHR$(217);
 
     ' Set the caption if specified
-    IF LEN(sCaption) <> NULL THEN
+    IF LEN(sCaption) <> 0 THEN
         COLOR _BACKGROUNDCOLOR, _DEFAULTCOLOR ' reverse colors
         LOCATE t, l + inBoxWidth \ 2 - LEN(sCaption) \ 2
         PRINT _CHR_SPACE; sCaption; _CHR_SPACE;
@@ -1152,7 +1160,7 @@ SUB WaitInput
             IF _MOUSEBUTTON(1) _ORELSE _MOUSEBUTTON(2) _ORELSE _MOUSEBUTTON(3) THEN EXIT DO
         WEND
         _LIMIT UPDATES_PER_SECOND
-    LOOP WHILE _KEYHIT <= NULL
+    LOOP WHILE _KEYHIT <= 0
 END SUB
 
 

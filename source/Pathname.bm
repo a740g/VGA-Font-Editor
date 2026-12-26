@@ -1,0 +1,376 @@
+'-----------------------------------------------------------------------------------------------------------------------
+' Pathname utility library
+' Copyright (c) 2026 Samuel Gomes
+'-----------------------------------------------------------------------------------------------------------------------
+
+$INCLUDEONCE
+
+'$INCLUDE:'Pathname.bi'
+'$INCLUDE:'Asc.bi'
+'$INCLUDE:'String.bi'
+
+''' @brief Recursively builds a list of files matching a delimited set of extensions.
+''' @param rootDir Root directory to scan.
+''' @param extensions A '|' delimited list of file extensions (e.g. "*.mod|*.s3m|*.xm", ".txt|.doc", or empty / "*.*" for all files). Matching is case-sensitive.
+''' @param fileList() Dynamic string array that receives the matching file paths. The caller's lower bound is preserved.
+''' @return Number of matching files found.
+FUNCTION Pathname_BuildFileList (rootDir AS STRING, extensions AS STRING, fileList() AS STRING) AS _UNSIGNED LONG
+    DIM baseIndex AS LONG: baseIndex = LBOUND(fileList)
+    REDIM fileList(baseIndex TO baseIndex) AS STRING
+    fileList(baseIndex) = _STR_EMPTY
+
+    DIM rDir AS STRING: rDir = _IIF(LEN(rootDir) = 0, PATHNAME_DIR_CURRENT, rootDir)
+    IF NOT _DIREXISTS(rDir) THEN EXIT FUNCTION
+
+    DIM __rootDir AS STRING: __rootDir = Pathname_AddDirectorySeparator(rDir)
+
+    ' Pre-normalize extensions: tokenize by '|' and ensure leading dot
+    DIM hasFilter AS _BYTE
+    DIM extCount AS LONG
+
+    IF LEN(extensions) > 0 THEN
+        REDIM rawTokens(0 TO 0) AS STRING
+        DIM numTokens AS LONG
+        numTokens = String_Tokenize(extensions, "|", _STR_EMPTY, _FALSE, rawTokens())
+
+        IF numTokens > 0 THEN
+            REDIM normExt(1 TO numTokens) AS STRING
+            DIM tIdx AS LONG
+            FOR tIdx = LBOUND(rawTokens) TO UBOUND(rawTokens)
+                DIM tok AS STRING: tok = _TRIM$(rawTokens(tIdx))
+                ' Strip leading '*' wildcard
+                IF LEFT$(tok, 1) = _CHR_ASTERISK THEN
+                    tok = MID$(tok, 2)
+                END IF
+                ' If token is "*", "*.*", ".*", or empty, treat as wildcard match-all
+                IF tok = _STR_EMPTY _ORELSE tok = _CHR_ASTERISK _ORELSE tok = _CHR_FULLSTOP _ORELSE tok = ".*" THEN
+                    hasFilter = _FALSE
+                    extCount = 0
+                    EXIT FOR
+                END IF
+                ' Ensure leading dot
+                IF LEFT$(tok, 1) <> _CHR_FULLSTOP THEN
+                    tok = _CHR_FULLSTOP + tok
+                END IF
+                extCount = extCount + 1
+                normExt(extCount) = tok
+            NEXT tIdx
+            IF extCount > 0 THEN hasFilter = _TRUE
+        END IF
+    END IF
+
+    ' Directory traversal stack with exponential capacity doubling
+    DIM dirCapacity AS LONG: dirCapacity = 32
+    REDIM dirStack(1 TO dirCapacity) AS STRING
+    DIM dirStackCount AS LONG: dirStackCount = 1
+    dirStack(1) = __rootDir
+
+    ' Result array with exponential capacity doubling
+    DIM fileCapacity AS LONG: fileCapacity = 64
+    REDIM fileList(baseIndex TO baseIndex + fileCapacity - 1) AS STRING
+    DIM fileCount AS _UNSIGNED LONG
+
+    WHILE dirStackCount > 0
+        DIM directory AS STRING: directory = dirStack(dirStackCount)
+        dirStackCount = dirStackCount - 1
+
+        DIM entry AS STRING: entry = _FILES$(directory)
+
+        DO WHILE LEN(entry) > 0
+            DIM lastChar AS STRING: lastChar = RIGHT$(entry, 1)
+            DIM isDir AS _BYTE
+            isDir = (lastChar = PATHNAME_DIR_SEPARATOR_WIN _ORELSE lastChar = PATHNAME_DIR_SEPARATOR_NIX)
+
+            IF isDir THEN
+                IF entry <> ".\" _ANDALSO entry <> "..\" _ANDALSO entry <> "./" _ANDALSO entry <> "../" THEN
+                    dirStackCount = dirStackCount + 1
+                    IF dirStackCount > dirCapacity THEN
+                        dirCapacity = dirCapacity * 2
+                        REDIM _PRESERVE dirStack(1 TO dirCapacity) AS STRING
+                    END IF
+                    dirStack(dirStackCount) = directory + entry
+                END IF
+            ELSE
+                DIM matched AS _BYTE: matched = _FALSE
+                IF hasFilter THEN
+                    DIM fileExt AS STRING: fileExt = Pathname_GetFileExtension(entry)
+                    DIM eIdx AS LONG
+                    FOR eIdx = 1 TO extCount
+                        IF fileExt = normExt(eIdx) THEN
+                            matched = _TRUE
+                            EXIT FOR
+                        END IF
+                    NEXT eIdx
+                ELSE
+                    matched = _TRUE
+                END IF
+
+                IF matched THEN
+                    IF fileCount >= fileCapacity THEN
+                        fileCapacity = fileCapacity * 2
+                        REDIM _PRESERVE fileList(baseIndex TO baseIndex + fileCapacity - 1) AS STRING
+                    END IF
+                    fileList(baseIndex + fileCount) = directory + entry
+                    fileCount = fileCount + 1
+                END IF
+            END IF
+
+            entry = _FILES$
+        LOOP
+    WEND
+
+    IF fileCount > 0 THEN
+        REDIM _PRESERVE fileList(baseIndex TO baseIndex + fileCount - 1) AS STRING
+    ELSE
+        REDIM fileList(baseIndex TO baseIndex) AS STRING
+        fileList(baseIndex) = _STR_EMPTY
+    END IF
+
+    Pathname_BuildFileList = fileCount
+END FUNCTION
+
+''' @brief Checks if a path is absolute.
+''' @param pathName The path to check.
+''' @return _TRUE if the path is absolute, _FALSE otherwise.
+FUNCTION Pathname_IsAbsolute (pathName AS STRING) AS _BYTE
+    $IF WINDOWS THEN
+        DIM n AS _UNSIGNED LONG: n = LEN(pathName)
+        IF n > 0 THEN
+            DIM c1 AS _UNSIGNED _BYTE: c1 = ASC(pathName, 1)
+            IF c1 = PATHNAME_DIR_SEPARATOR_CODE_WIN _ORELSE c1 = PATHNAME_DIR_SEPARATOR_CODE_NIX THEN
+                Pathname_IsAbsolute = _TRUE
+            ELSEIF n > 2 _ANDALSO ASC(pathName, 2) = PATHNAME_SCHEME_TERMINATOR_CODE THEN
+                DIM c3 AS _UNSIGNED _BYTE: c3 = ASC(pathName, 3)
+                IF (c3 = PATHNAME_DIR_SEPARATOR_CODE_WIN _ORELSE c3 = PATHNAME_DIR_SEPARATOR_CODE_NIX) _ANDALSO _
+                   ((c1 >= ASC_UPPER_A _ANDALSO c1 <= ASC_UPPER_Z) _ORELSE (c1 >= ASC_LOWER_A _ANDALSO c1 <= ASC_LOWER_Z)) THEN
+                    Pathname_IsAbsolute = _TRUE
+                END IF
+            END IF
+        END IF
+    $ELSE
+        ' /
+        IF LEN(pathName) > 0 THEN
+            Pathname_IsAbsolute = (PATHNAME_DIR_SEPARATOR_CODE = ASC(pathName, 1))
+        END IF
+    $END IF
+END FUNCTION
+
+''' @brief Adds a directory separator to the end of the path if needed.
+''' @param pathName The path to fix.
+''' @return The fixed path.
+FUNCTION Pathname_AddDirectorySeparator (pathName AS STRING) AS STRING
+    DIM n AS _UNSIGNED LONG: n = LEN(pathName)
+    IF n > 0 THEN
+        DIM lastChar AS _UNSIGNED _BYTE: lastChar = ASC(pathName, n)
+        $IF WINDOWS THEN
+            IF lastChar <> PATHNAME_DIR_SEPARATOR_CODE_WIN _ANDALSO lastChar <> PATHNAME_DIR_SEPARATOR_CODE_NIX THEN
+                Pathname_AddDirectorySeparator = pathName + PATHNAME_DIR_SEPARATOR
+                EXIT FUNCTION
+            END IF
+        $ELSE
+            IF lastChar <> PATHNAME_DIR_SEPARATOR_CODE THEN
+                Pathname_AddDirectorySeparator = pathName + PATHNAME_DIR_SEPARATOR
+                EXIT FUNCTION
+            END IF
+        $END IF
+    END IF
+
+    Pathname_AddDirectorySeparator = pathName
+END FUNCTION
+
+''' @brief Fixes the provided filename and path to use the correct path separator.
+''' @param pathName The path to fix.
+''' @return The fixed path.
+FUNCTION Pathname_FixDirectorySeparators (pathName AS STRING) AS STRING
+    DIM i AS _UNSIGNED LONG, buffer AS STRING: buffer = pathName
+
+    $IF WINDOWS THEN
+        DO
+            i = INSTR(i + 1, buffer, PATHNAME_DIR_SEPARATOR_NIX)
+            IF i THEN ASC(buffer, i) = PATHNAME_DIR_SEPARATOR_CODE_WIN
+        LOOP WHILE i
+    $ELSE
+        DO
+            i = INSTR(i + 1, buffer, PATHNAME_DIR_SEPARATOR_WIN)
+            IF i THEN ASC(buffer, i) = PATHNAME_DIR_SEPARATOR_CODE_NIX
+        LOOP WHILE i
+    $END IF
+
+    Pathname_FixDirectorySeparators = buffer
+END FUNCTION
+
+''' @brief Returns the filename portion from a file path or URL.
+''' @param pathOrURL The path or URL to get the filename from.
+''' @return The filename portion of the path or URL.
+FUNCTION Pathname_GetFileName (pathOrURL AS STRING) AS STRING
+    DIM AS _UNSIGNED LONG i, j: j = LEN(pathOrURL)
+
+    $IF WINDOWS THEN
+        ' Retrieve the position of the last / or \ in the parameter (from the right)
+        i = j
+        WHILE i > 0
+            SELECT CASE ASC(pathOrURL, i)
+                CASE PATHNAME_DIR_SEPARATOR_CODE_WIN, PATHNAME_DIR_SEPARATOR_CODE_NIX
+                    EXIT WHILE
+            END SELECT
+            i = i - 1
+        WEND
+    $ELSE
+        i = _INSTRREV(pathOrURL, PATHNAME_DIR_SEPARATOR)
+    $END IF
+
+    ' Return the full string if pathsep was not found
+    IF i = 0 THEN
+        Pathname_GetFileName = pathOrURL
+    ELSE
+        Pathname_GetFileName = RIGHT$(pathOrURL, j - i)
+    END IF
+END FUNCTION
+
+''' @brief Returns the path portion from a file path or URL.
+''' @param pathOrURL The path or URL to get the path from.
+''' @return The path portion of the path or URL.
+FUNCTION Pathname_GetPath (pathOrURL AS STRING) AS STRING
+    DIM i AS _UNSIGNED LONG
+
+    $IF WINDOWS THEN
+        i = LEN(pathOrURL)
+        WHILE i > 0
+            SELECT CASE ASC(pathOrURL, i)
+                CASE PATHNAME_DIR_SEPARATOR_CODE_WIN, PATHNAME_DIR_SEPARATOR_CODE_NIX
+                    EXIT WHILE
+            END SELECT
+            i = i - 1
+        WEND
+    $ELSE
+        i = _INSTRREV(pathOrURL, PATHNAME_DIR_SEPARATOR)
+    $END IF
+
+    IF i <> 0 THEN Pathname_GetPath = LEFT$(pathOrURL, i)
+END FUNCTION
+
+''' @brief Checks if a path or URL has a file extension.
+''' @param pathOrURL The path or URL to check.
+''' @return _TRUE if the path or URL has a file extension, _FALSE otherwise.
+FUNCTION Pathname_HasFileExtension (pathOrURL AS STRING) AS _BYTE
+    DIM i AS _UNSIGNED LONG: i = LEN(pathOrURL)
+    WHILE i > 0
+        $IF WINDOWS THEN
+            SELECT CASE ASC(pathOrURL, i)
+                CASE PATHNAME_DIR_SEPARATOR_CODE_WIN, PATHNAME_DIR_SEPARATOR_CODE_NIX
+                    EXIT WHILE
+
+                CASE PATHNAME_EXT_SEPARATOR_CODE
+                    Pathname_HasFileExtension = _TRUE
+                    EXIT WHILE
+            END SELECT
+        $ELSE
+            SELECT CASE ASC(pathOrURL, i)
+                CASE PATHNAME_DIR_SEPARATOR_CODE
+                    EXIT WHILE
+
+                CASE PATHNAME_EXT_SEPARATOR_CODE
+                    Pathname_HasFileExtension = _TRUE
+                    EXIT WHILE
+            END SELECT
+        $END IF
+        i = i - 1
+    WEND
+END FUNCTION
+
+''' @brief Gets the file extension from a path or URL.
+''' @param pathOrURL The path or URL to get the file extension from.
+''' @return The file extension of the path or URL.
+FUNCTION Pathname_GetFileExtension (pathOrURL AS STRING) AS STRING
+    DIM i AS _UNSIGNED LONG: i = LEN(pathOrURL)
+    WHILE i > 0
+        $IF WINDOWS THEN
+            SELECT CASE ASC(pathOrURL, i)
+                CASE PATHNAME_DIR_SEPARATOR_CODE_WIN, PATHNAME_DIR_SEPARATOR_CODE_NIX
+                    EXIT WHILE
+
+                CASE PATHNAME_EXT_SEPARATOR_CODE
+                    Pathname_GetFileExtension = RIGHT$(pathOrURL, LEN(pathOrURL) - i + 1)
+                    EXIT WHILE
+            END SELECT
+        $ELSE
+            SELECT CASE ASC(pathOrURL, i)
+                CASE PATHNAME_DIR_SEPARATOR_CODE
+                    EXIT WHILE
+
+                CASE PATHNAME_EXT_SEPARATOR_CODE
+                    Pathname_GetFileExtension = RIGHT$(pathOrURL, LEN(pathOrURL) - i + 1)
+                    EXIT WHILE
+            END SELECT
+        $END IF
+        i = i - 1
+    WEND
+END FUNCTION
+
+''' @brief Removes the file extension from a path or URL.
+''' @param pathOrURL The path or URL to remove the file extension from.
+''' @return The path or URL with the file extension removed.
+FUNCTION Pathname_RemoveFileExtension (pathOrURL AS STRING) AS STRING
+    DIM i AS _UNSIGNED LONG: i = LEN(pathOrURL)
+    WHILE i > 0
+        $IF WINDOWS THEN
+            SELECT CASE ASC(pathOrURL, i)
+                CASE PATHNAME_DIR_SEPARATOR_CODE_WIN, PATHNAME_DIR_SEPARATOR_CODE_NIX
+                    EXIT WHILE
+
+                CASE PATHNAME_EXT_SEPARATOR_CODE
+                    Pathname_RemoveFileExtension = LEFT$(pathOrURL, i - 1)
+                    EXIT FUNCTION
+            END SELECT
+        $ELSE
+            SELECT CASE ASC(pathOrURL, i)
+                CASE PATHNAME_DIR_SEPARATOR_CODE
+                    EXIT WHILE
+
+                CASE PATHNAME_EXT_SEPARATOR_CODE
+                    Pathname_RemoveFileExtension = LEFT$(pathOrURL, i - 1)
+                    EXIT FUNCTION
+            END SELECT
+        $END IF
+        i = i - 1
+    WEND
+
+    Pathname_RemoveFileExtension = pathOrURL
+END FUNCTION
+
+''' @brief Returns the drive or scheme portion of a path or URL.
+''' @param pathOrURL The path or URL to get the drive or scheme from.
+''' @return The drive or scheme portion of the path or URL.
+FUNCTION Pathname_GetDriveOrScheme (pathOrURL AS STRING) AS STRING
+    DIM i AS _UNSIGNED LONG: i = INSTR(pathOrURL, PATHNAME_SCHEME_TERMINATOR)
+
+    IF i > 0 THEN
+        DIM slashPos AS _UNSIGNED LONG: slashPos = INSTR(pathOrURL, PATHNAME_DIR_SEPARATOR_NIX)
+        DIM backslashPos AS _UNSIGNED LONG: backslashPos = INSTR(pathOrURL, PATHNAME_DIR_SEPARATOR_WIN)
+
+        IF (slashPos = 0 _ORELSE slashPos > i) _ANDALSO (backslashPos = 0 _ORELSE backslashPos > i) THEN
+            Pathname_GetDriveOrScheme = LEFT$(pathOrURL, i)
+        END IF
+    END IF
+END FUNCTION
+
+''' @brief Makes a pathname legal by replacing illegal characters with an underscore.
+''' @param fileName The pathname to sanitize.
+''' @return The sanitized pathname.
+FUNCTION Pathname_Sanitize (fileName AS STRING) AS STRING
+    DIM n AS _UNSIGNED LONG: n = LEN(fileName)
+    IF n THEN
+        DIM s AS STRING: s = fileName
+        DIM i AS _UNSIGNED LONG, c AS _UNSIGNED _BYTE
+
+        FOR i = 1 TO n
+            c = ASC(s, i)
+            SELECT CASE c
+                CASE IS < _ASC_SPACE, PATHNAME_DIR_SEPARATOR_CODE_WIN, PATHNAME_DIR_SEPARATOR_CODE_NIX, PATHNAME_SCHEME_TERMINATOR_CODE, _ASC_QUOTE, _ASC_ASTERISK, _ASC_LESSTHAN, _ASC_GREATERTHAN, _ASC_QUESTION, _ASC_VERTICALBAR
+                    ASC(s, i) = _ASC_UNDERSCORE
+            END SELECT
+        NEXT
+
+        Pathname_Sanitize = s
+    END IF
+END FUNCTION

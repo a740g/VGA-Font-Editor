@@ -5,10 +5,6 @@
 
 $INCLUDEONCE
 
-'$INCLUDE:'Common.bi'
-'$INCLUDE:'Types.bi'
-'$INCLUDE:'Graphics2D.bi'
-'$INCLUDE:'SAUCE.bi'
 '$INCLUDE:'Vector2i.bi'
 
 ' ANSI constants
@@ -24,26 +20,13 @@ CONST ANSI_ESC_CSI_CHA = 71 ' Cursor Horizontal Absolute
 CONST ANSI_ESC_CSI_CUP = 72 ' Cursor Position
 CONST ANSI_ESC_CSI_ED = 74 ' Erase in Display
 CONST ANSI_ESC_CSI_EL = 75 ' Erase in Line
-CONST ANSI_ESC_CSI_IL = 76 ' ANSI.SYS: Insert line
-CONST ANSI_ESC_CSI_DL = 77 ' ANSI.SYS: Delete line
 CONST ANSI_ESC_RI = 77 ' Reverse Index
-CONST ANSI_ESC_SS2 = 78 ' Single Shift Two
-CONST ANSI_ESC_SS3 = 79 ' Single Shift Three
-CONST ANSI_ESC_DCS = 80 ' Device Control String
-CONST ANSI_ESC_CSI_SU = 83 ' Scroll Up
-CONST ANSI_ESC_CSI_SD = 84 ' Scroll Down
-CONST ANSI_ESC_SOS = 88 ' Start of String
 CONST ANSI_ESC_CSI = 91 ' Control Sequence Introducer
-CONST ANSI_ESC_ST = 92 ' String Terminator
-CONST ANSI_ESC_OSC = 93 ' Operating System Command
-CONST ANSI_ESC_PM = 94 ' Privacy Message
-CONST ANSI_ESC_APC = 95 ' Application Program Command
 CONST ANSI_ESC_CSI_VPA = 100 ' Vertical Line Position Absolute
 CONST ANSI_ESC_CSI_HVP = 102 ' Horizontal Vertical Position
 CONST ANSI_ESC_CSI_SM = 104 ' ANSI.SYS: Set screen mode
 CONST ANSI_ESC_CSI_RM = 108 ' ANSI.SYS: Reset screen mode
 CONST ANSI_ESC_CSI_SGR = 109 ' Select Graphic Rendition
-CONST ANSI_ESC_CSI_DSR = 110 ' Device status report
 CONST ANSI_ESC_CSI_DECSCUSR = 113 ' Cursor Shape
 CONST ANSI_ESC_CSI_SCP = 115 ' Save Current Cursor Position
 CONST ANSI_ESC_CSI_PABLODRAW_24BPP = 116 ' PabloDraw 24-bit ANSI sequences
@@ -58,6 +41,14 @@ CONST __ANSI_DEFAULT_COLOR_FOREGROUND = 7
 CONST __ANSI_DEFAULT_COLOR_BACKGROUND = 0
 CONST __ANSI_ARG_COUNT = 10 ' number of argument slots that we'll start with
 
+' This matches the QB64 BGRA 32-bit style color for little endian systems
+TYPE BGRAType
+    b AS _UNSIGNED _BYTE
+    g AS _UNSIGNED _BYTE
+    r AS _UNSIGNED _BYTE
+    a AS _UNSIGNED _BYTE
+END TYPE
+
 TYPE __ANSIEmulatorType
     isInitialized AS LONG ' was the library initialized?
     state AS LONG ' the current parser state
@@ -71,40 +62,11 @@ TYPE __ANSIEmulatorType
     posSCO AS Vector2i ' SCO saved cursor position
     lastChar AS _UNSIGNED _BYTE ' last character rendered
     lastCharX AS LONG ' the x position of the last "printed" character
-    CPS AS LONG ' characters / second
 END TYPE
 
 DIM __ANSIEmu AS __ANSIEmulatorType ' emulator state
 DIM __ANSIColorLUT(0 TO 255) AS BGRAType ' this table is used to get the RGB for legacy ANSI colors
 REDIM __ANSIArg(1 TO __ANSI_ARG_COUNT) AS LONG ' CSI dynamic argument list
-
-'-------------------------------------------------------------------------------------------------------------------
-' TEST CODE
-'-------------------------------------------------------------------------------------------------------------------
-'OPTION _EXPLICIT
-'$DEBUG
-'SCREEN _NEWIMAGE(8 * 80, 16 * 28, 32)
-'SCREEN _NEWIMAGE(8 * 80, 16 * 28, 9)
-'SCREEN _NEWIMAGE(8 * 80, 16 * 28, 12)
-'SCREEN _NEWIMAGE(8 * 80, 16 * 28, 13)
-'SCREEN _NEWIMAGE(80, 28, 0)
-'_FONT 16
-
-'DO
-'    DIM ansFile AS STRING: ansFile = _OPENFILEDIALOG$("Open", "", "*.ans|*.asc|*.diz|*.nfo|*.txt", "ANSI Art Files")
-'    IF NOT _FILEEXISTS(ansFile) THEN EXIT DO
-
-'    DIM fh AS LONG: fh = FREEFILE
-'    OPEN ansFile FOR BINARY ACCESS READ AS fh
-'    COLOR _RGB(170, 170, 170), _RGB(0, 0, 0)
-'    CLS
-'    ANSI_Print INPUT$(LOF(fh), fh)
-'    CLOSE fh
-'    _TITLE "Press any key to open another file...": SLEEP 3600
-'LOOP
-
-'END
-'-------------------------------------------------------------------------------------------------------------------
 
 ' Initializes library global variables and tables and then sets the init flag to true
 SUB ANSI_InitializeEmulator
@@ -177,10 +139,8 @@ SUB ANSI_InitializeEmulator
     __ANSIEmu.posDEC.y = CSRLIN
     __ANSIEmu.posSCO = __ANSIEmu.posDEC
 
-    __ANSIEmu.lastChar = NULL
-    __ANSIEmu.lastCharX = NULL
-
-    __ANSIEmu.CPS = 0 ' disable any speed control
+    __ANSIEmu.lastChar = 0
+    __ANSIEmu.lastCharX = 0
 
     IF _PIXELSIZE = 0 THEN
         _BLINK OFF ' use ICE colors
@@ -200,15 +160,6 @@ SUB ANSI_ResetEmulator
 
     __ANSIEmu.isInitialized = _FALSE ' set the init flag to false
     ANSI_InitializeEmulator ' call the init routine
-END SUB
-
-
-' Sets the emulation speed
-' nCPS - characters / second (bigger numbers means faster; <= 0 to disable)
-SUB ANSI_SetEmulationSpeed (nCPS AS LONG)
-    SHARED __ANSIEmu AS __ANSIEmulatorType
-
-    __ANSIEmu.CPS = nCPS
 END SUB
 
 
@@ -253,12 +204,10 @@ FUNCTION ANSI_PrintCharacter%% (ch AS _UNSIGNED _BYTE)
                     __ANSIEmu.lastCharX = POS(0)
                     PRINT CHR$(ch); ' print escaped ESC character
                     _CONTROLCHR ON
-                    IF __ANSIEmu.CPS > 0 THEN _LIMIT __ANSIEmu.CPS ' limit the loop speed if char/sec is a positive value
 
                 CASE ELSE ' print the character
                     __ANSIEmu.lastCharX = POS(0)
                     PRINT CHR$(ch);
-                    IF __ANSIEmu.CPS > 0 THEN _LIMIT __ANSIEmu.CPS ' limit the loop speed if char/sec is a positive value
 
             END SELECT
 
@@ -269,7 +218,6 @@ FUNCTION ANSI_PrintCharacter%% (ch AS _UNSIGNED _BYTE)
                     __ANSIEmu.lastCharX = POS(0)
                     PRINT CHR$(ch); ' print escaped ESC character
                     _CONTROLCHR ON
-                    IF __ANSIEmu.CPS > 0 THEN _LIMIT __ANSIEmu.CPS ' limit the loop speed if char/sec is a positive value
                     __ANSIEmu.state = __ANSI_STATE_TEXT
 
                 CASE ANSI_ESC_DECSC ' Save Cursor Position in Memory
@@ -750,9 +698,9 @@ SUB ANSI_SetTextCanvasColor (c AS _UNSIGNED LONG, isBackground AS LONG, isLegacy
 
     ' Graphics_SetBackgroundColor & Graphics_SetForegroundColor has the logic to deal with SCREEN 0 color nonsense
     IF isBackground THEN
-        Graphics_SetBackgroundColor nRGB
+        COLOR , nRGB
     ELSE
-        Graphics_SetForegroundColor nRGB
+        COLOR nRGB
     END IF
 END SUB
 
@@ -803,53 +751,3 @@ SUB ANSI_ClearTextCanvasArea (l AS LONG, t AS LONG, r AS LONG, b AS LONG)
         LOCATE y, x
     END IF
 END SUB
-
-
-FUNCTION ANSI_GetFontHeight~%% (sauce AS SAUCEType)
-    CONST __ANSI_F8_1 = "IBM VGA50"
-    CONST __ANSI_F8_2 = "IBM EGA43"
-    CONST __ANSI_F14_1 = "IBM EGA"
-    CONST __ANSI_F8_3 = "AMIGA"
-    CONST __ANSI_F8_5 = "ATARI"
-    CONST __ANSI_F8_4 = "C64"
-
-    DIM sauceTypeInfoString AS STRING: sauceTypeInfoString = SAUCE_GetTypeInfoString(sauce)
-
-    IF UCASE$(LEFT$(sauceTypeInfoString, LEN(__ANSI_F8_1))) = __ANSI_F8_1 THEN
-        ANSI_GetFontHeight = 8
-    ELSEIF UCASE$(LEFT$(sauceTypeInfoString, LEN(__ANSI_F8_2))) = __ANSI_F8_2 THEN
-        ANSI_GetFontHeight = 8
-    ELSEIF UCASE$(LEFT$(sauceTypeInfoString, LEN(__ANSI_F14_1))) = __ANSI_F14_1 THEN
-        ANSI_GetFontHeight = 14
-    ELSEIF UCASE$(LEFT$(sauceTypeInfoString, LEN(__ANSI_F8_3))) = __ANSI_F8_3 THEN
-        ANSI_GetFontHeight = 8
-    ELSEIF UCASE$(LEFT$(sauceTypeInfoString, LEN(__ANSI_F8_5))) = __ANSI_F8_5 THEN
-        ANSI_GetFontHeight = 8
-    ELSEIF UCASE$(LEFT$(sauceTypeInfoString, LEN(__ANSI_F8_4))) = __ANSI_F8_4 THEN
-        ANSI_GetFontHeight = 8
-    ELSE
-        ANSI_GetFontHeight = 16
-    END IF
-END FUNCTION
-
-
-FUNCTION ANSI_GetWidth& (sauce AS SAUCEType)
-    DIM w AS LONG: w = SAUCE_GetTypeInfoLong1(sauce)
-
-    IF w THEN
-        ANSI_GetWidth = w
-    ELSE
-        ANSI_GetWidth = 80
-    END IF
-END FUNCTION
-
-
-FUNCTION ANSI_GetHeight& (sauce AS SAUCEType)
-    DIM h AS LONG: h = SAUCE_GetTypeInfoLong2(sauce)
-
-    IF h THEN
-        ANSI_GetHeight = h
-    ELSE
-        ANSI_GetHeight = 25
-    END IF
-END FUNCTION
