@@ -662,7 +662,7 @@ SUB EditorUI_DrawStatusBar (edState AS Editor_State)
     IF edState.activeFont.isValid THEN
         rightStr = "Undo:" + _TRIM$(STR$(_MAX(0, edState.undoPos - 1))) + "  Redo:" + _TRIM$(STR$(_MAX(0, edState.undoCount - edState.undoPos)))
     ELSE
-        rightStr = EDITOR_APP_NAME + " v" + EDITOR_APP_VERSION
+        rightStr = "v" + EDITOR_APP_VERSION
     END IF
     TUI_StatusBar EDITOR_ROWS, EDITOR_COLS, leftStr, rightStr
 END SUB

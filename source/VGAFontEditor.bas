@@ -17,8 +17,8 @@ $VERSIONINFO:OriginalFilename='VGAFontEditor.exe'
 $VERSIONINFO:ProductName='VGA Font Editor'
 $VERSIONINFO:Web='https://github.com/a740g'
 $VERSIONINFO:Comments='https://github.com/a740g'
-$VERSIONINFO:FILEVERSION#=5,2,1,0
-$VERSIONINFO:PRODUCTVERSION#=5,2,1,0
+$VERSIONINFO:FILEVERSION#=5,2,2,0
+$VERSIONINFO:PRODUCTVERSION#=5,2,2,0
 $EXEICON:'./VGAFontEditor.ico'
 
 $RESIZE:SMOOTH
@@ -209,7 +209,7 @@ SUB __Ed_UpdateWindowTitle ()
         IF __Ed_State.isDirty THEN titleText = titleText + "*"
         titleText = titleText + " - " + EDITOR_APP_NAME
     ELSE
-        titleText = EDITOR_APP_NAME + " v" + EDITOR_APP_VERSION
+        titleText = EDITOR_APP_NAME
     END IF
     _TITLE titleText
 END SUB
