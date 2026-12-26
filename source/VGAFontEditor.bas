@@ -308,6 +308,14 @@ SUB __Ed_OpenPathInteractive (filePath AS STRING)
 
     DIM loadedFont AS BitmapFont
     IF BitmapFont_Load(loadedFont, filePath, 0) THEN
+        IF loadedFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE loadedFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE loadedFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE loadedFont.glyphH > EDITOR_GLYPH_H_MAX THEN
+            DIM badDims AS STRING: badDims = _TRIM$(STR$(loadedFont.glyphW)) + "x" + _TRIM$(STR$(loadedFont.glyphH))
+            __Ed_State.statusText = "Unsupported glyph size " + badDims + " (editor supports 3x4..32x64)"
+            _MESSAGEBOX EDITOR_APP_NAME, "Cannot open " + Pathname_GetFileName(filePath) + _CHR_CR + "Glyph size " + badDims + " is outside the editor range (3x4..32x64).", "error"
+            BitmapFont_Free loadedFont
+            EXIT SUB
+        END IF
+
         BitmapFont_Clone loadedFont, __Ed_State.activeFont
         BitmapFont_Free loadedFont
         __Ed_State.fontPath = filePath
@@ -378,7 +386,11 @@ SUB __Ed_BeginImportLoadFont (filePath AS STRING)
     IF ext = ".ttf" _ORELSE ext = ".ttc" _ORELSE ext = ".otf" _ORELSE ext = ".otc" THEN
         __Ed_State.lfOpts.requestedHeight = 16
     ELSE
-        __Ed_State.lfOpts.requestedHeight = minS
+        IF minS > EDITOR_GLYPH_H_MAX _ORELSE maxS < EDITOR_GLYPH_H_MIN THEN
+            _MESSAGEBOX EDITOR_APP_NAME, "Font size range " + _TRIM$(STR$(minS)) + ".." + _TRIM$(STR$(maxS)) + " px is outside the editor range (height 4..64).", "error"
+            EXIT SUB
+        END IF
+        __Ed_State.lfOpts.requestedHeight = _CLAMP(minS, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX)
     END IF
 
     __Ed_State.lfNeedsRefresh = _TRUE
@@ -402,7 +414,7 @@ SUB __Ed_SavePSF1 (forceSaveAs AS _BYTE)
     ' Require explicit conversion dialog when font dimensions are not valid for PSF1
     IF __Ed_State.activeFont.glyphW <> BITMAPFONT_PSF1_WIDTH _ORELSE __Ed_State.activeFont.glyphH < BITMAPFONT_PSF1_HEIGHT_MIN _ORELSE __Ed_State.activeFont.glyphH > BITMAPFONT_PSF1_HEIGHT_MAX THEN
         __Ed_State.psfPendingPath = targetPath
-        __Ed_State.psfTargetH = _CLAMP(__Ed_State.activeFont.glyphH, BITMAPFONT_PSF1_HEIGHT_MIN, BITMAPFONT_PSF1_HEIGHT_MAX)
+        __Ed_State.psfTargetH = _CLAMP(__Ed_State.activeFont.glyphH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX)
         __Ed_State.psfNeedsRefresh = _TRUE
         __Ed_State.modalId = EDITOR_MODAL_EXPORT_PSF1
         EXIT SUB
@@ -428,7 +440,7 @@ SUB __Ed_HandleModalConfirm (confirmCode AS _BYTE)
     SELECT CASE confirmCode
         CASE EDITOR_MODAL_NEW
             IF NOT __Ed_ConfirmDiscardOrQuit THEN EXIT SUB
-            IF BitmapFont_Create(__Ed_State.activeFont, __Ed_State.newW, __Ed_State.newH) THEN
+            IF BitmapFont_Create(__Ed_State.activeFont, _CLAMP(__Ed_State.newW, EDITOR_GLYPH_W_MIN, EDITOR_GLYPH_W_MAX), _CLAMP(__Ed_State.newH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX)) THEN
                 IF __Ed_State.newFillBuiltin THEN
                     DIM g AS LONG
                     FOR g = 0 TO BITMAPFONT_GLYPH_COUNT - 1
@@ -650,7 +662,7 @@ SUB __Ed_ExecuteAction (actionCode AS LONG, shouldQuit AS _BYTE)
         CASE EDITOR_ACT_RESIZE_CANVAS
             IF __Ed_State.activeFont.isValid THEN
                 __Ed_State.psfPendingPath = _STR_EMPTY
-                __Ed_State.psfTargetH = _CLAMP(__Ed_State.activeFont.glyphH, BITMAPFONT_PSF1_HEIGHT_MIN, BITMAPFONT_PSF1_HEIGHT_MAX)
+                __Ed_State.psfTargetH = _CLAMP(__Ed_State.activeFont.glyphH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX)
                 __Ed_State.psfNeedsRefresh = _TRUE
                 __Ed_State.modalId = EDITOR_MODAL_EXPORT_PSF1
             END IF

@@ -677,8 +677,8 @@ SUB __EditorUI_ModalNewFont (edState AS Editor_State, outConfirmCode AS _BYTE)
     TUI_Panel MX, MY, MW, MH, "New Font", _TRUE
     TUI_ModalBegin
 
-    edState.newW = TUI_NumberSpinner(MX + 4, MY + 3, "Glyph Width :", edState.newW, 1, 64, 1)
-    edState.newH = TUI_NumberSpinner(MX + 4, MY + 5, "Glyph Height:", edState.newH, 1, 255, 1)
+    edState.newW = TUI_NumberSpinner(MX + 4, MY + 3, "Glyph Width :", edState.newW, EDITOR_GLYPH_W_MIN, EDITOR_GLYPH_W_MAX, 1)
+    edState.newH = TUI_NumberSpinner(MX + 4, MY + 5, "Glyph Height:", edState.newH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX, 1)
 
     TUI_Label MX + 4, MY + 7, 40, "Presets:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
     IF TUI_Button(MX + 4, MY + 8, 12, "8x8") THEN edState.newW = 8: edState.newH = 8
@@ -710,6 +710,12 @@ SUB __EditorUI_ModalImportAtlas (edState AS Editor_State, outConfirmCode AS _BYT
 
     IF edState.impNeedsRefresh _ANDALSO edState.srcAtlasImg < _INVALID_IMAGE THEN
         edState.impLastOk = BitmapFont_ImportAtlasImage(edState.previewFont, edState.srcAtlasImg, edState.impOpts)
+        IF edState.impLastOk THEN
+            IF edState.previewFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE edState.previewFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE edState.previewFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE edState.previewFont.glyphH > EDITOR_GLYPH_H_MAX THEN
+                edState.impLastOk = _FALSE
+                edState.previewFont.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+            END IF
+        END IF
         edState.impNeedsRefresh = _FALSE
     END IF
 
@@ -723,7 +729,11 @@ SUB __EditorUI_ModalImportAtlas (edState AS Editor_State, outConfirmCode AS _BYT
     IF edState.impLastOk THEN
         EditorUI_DrawGlyphSheet edState.previewFont, TUI_CellToPixelX(MX + 2), TUI_CellToPixelY(MY + 4), 56 * 8, 28 * 16, TUI_THEME_TEXT_BRIGHT_FG, &HFF0D1117~&, -1, -1, cw, ch, gx, gy
     ELSE
-        TUI_Label MX + 4, MY + 12, 48, "Invalid grid / dimensions: " + BitmapFont_GetErrorText(edState.previewFont.lastError), TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
+        IF edState.previewFont.isValid _ANDALSO (edState.previewFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE edState.previewFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE edState.previewFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE edState.previewFont.glyphH > EDITOR_GLYPH_H_MAX) THEN
+            TUI_Label MX + 4, MY + 12, 52, "Glyph size " + _TRIM$(STR$(edState.previewFont.glyphW)) + "x" + _TRIM$(STR$(edState.previewFont.glyphH)) + " outside editor range (3x4..32x64).", TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
+        ELSE
+            TUI_Label MX + 4, MY + 12, 48, "Invalid grid / dimensions: " + BitmapFont_GetErrorText(edState.previewFont.lastError), TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
+        END IF
     END IF
 
     DIM RX AS LONG: RX = MX + 60
@@ -805,6 +815,12 @@ SUB __EditorUI_ModalImportLoadFont (edState AS Editor_State, outConfirmCode AS _
 
     IF edState.lfNeedsRefresh THEN
         edState.lfLastOk = BitmapFont_ImportLoadFont(edState.previewFont, edState.impPath, edState.lfOpts)
+        IF edState.lfLastOk THEN
+            IF edState.previewFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE edState.previewFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE edState.previewFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE edState.previewFont.glyphH > EDITOR_GLYPH_H_MAX THEN
+                edState.lfLastOk = _FALSE
+                edState.previewFont.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+            END IF
+        END IF
         edState.lfNeedsRefresh = _FALSE
     END IF
 
@@ -818,7 +834,11 @@ SUB __EditorUI_ModalImportLoadFont (edState AS Editor_State, outConfirmCode AS _
     IF edState.lfLastOk THEN
         EditorUI_DrawGlyphSheet edState.previewFont, TUI_CellToPixelX(MX + 2), TUI_CellToPixelY(MY + 4), 54 * 8, 28 * 16, TUI_THEME_TEXT_BRIGHT_FG, &HFF0D1117~&, -1, -1, cw, ch, gx, gy
     ELSE
-        TUI_Label MX + 4, MY + 12, 48, "Failed: " + BitmapFont_GetErrorText(edState.previewFont.lastError), TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
+        IF edState.previewFont.isValid _ANDALSO (edState.previewFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE edState.previewFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE edState.previewFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE edState.previewFont.glyphH > EDITOR_GLYPH_H_MAX) THEN
+            TUI_Label MX + 4, MY + 12, 50, "Glyph size " + _TRIM$(STR$(edState.previewFont.glyphW)) + "x" + _TRIM$(STR$(edState.previewFont.glyphH)) + " outside editor range (3x4..32x64).", TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
+        ELSE
+            TUI_Label MX + 4, MY + 12, 48, "Failed: " + BitmapFont_GetErrorText(edState.previewFont.lastError), TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
+        END IF
     END IF
 
     DIM RX AS LONG: RX = MX + 58
@@ -827,7 +847,7 @@ SUB __EditorUI_ModalImportLoadFont (edState AS Editor_State, outConfirmCode AS _
         TUI_Label RX, MY + 5, 39, "Result Size : " + _TRIM$(STR$(edState.previewFont.glyphW)) + "x" + _TRIM$(STR$(edState.previewFont.glyphH)) + " px", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
     END IF
 
-    DIM newH AS LONG: newH = TUI_NumberSpinner(RX, MY + 8, "Height:", edState.lfOpts.requestedHeight, 1, 255, 1)
+    DIM newH AS LONG: newH = TUI_NumberSpinner(RX, MY + 8, "Height:", edState.lfOpts.requestedHeight, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX, 1)
     IF newH <> edState.lfOpts.requestedHeight THEN
         edState.lfOpts.requestedHeight = newH
         edState.lfNeedsRefresh = _TRUE
@@ -868,7 +888,7 @@ SUB __EditorUI_ModalExportPSF1Conv (edState AS Editor_State, outConfirmCode AS _
     CONST MH& = 30&
 
     IF edState.psfNeedsRefresh THEN
-        DIM safeH AS LONG: safeH = _CLAMP(edState.psfTargetH, BITMAPFONT_PSF1_HEIGHT_MIN, BITMAPFONT_PSF1_HEIGHT_MAX)
+        DIM safeH AS LONG: safeH = _CLAMP(edState.psfTargetH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX)
         DIM dummyOk AS _BYTE
         IF edState.psfConvMode = 0 THEN
             dummyOk = BitmapFont_ResizeCanvas(edState.activeFont, edState.previewFont, BITMAPFONT_PSF1_WIDTH, safeH, edState.psfAlignX, BITMAPFONT_VALIGN_TOP)
@@ -895,7 +915,7 @@ SUB __EditorUI_ModalExportPSF1Conv (edState AS Editor_State, outConfirmCode AS _
     IF LEN(edState.psfPendingPath) > 0 THEN
         TUI_Label MX + 2, MY + 2, 88, "Current font is " + _TRIM$(STR$(edState.activeFont.glyphW)) + "x" + _TRIM$(STR$(edState.activeFont.glyphH)) + ". PSF1 requires width = 8 and height = 1..255.", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
     ELSE
-        TUI_Label MX + 2, MY + 2, 88, "Current font is " + _TRIM$(STR$(edState.activeFont.glyphW)) + "x" + _TRIM$(STR$(edState.activeFont.glyphH)) + ". Converts active font to 8 x 1..255 (Undo supported).", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+        TUI_Label MX + 2, MY + 2, 88, "Current font is " + _TRIM$(STR$(edState.activeFont.glyphW)) + "x" + _TRIM$(STR$(edState.activeFont.glyphH)) + ". Converts active font to 8 x 4..64 (Undo supported).", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
     END IF
 
     DIM AS LONG cw, ch, gx, gy
@@ -909,7 +929,7 @@ SUB __EditorUI_ModalExportPSF1Conv (edState AS Editor_State, outConfirmCode AS _
         edState.psfConvMode = 1: edState.psfNeedsRefresh = _TRUE
     END IF
 
-    DIM nh AS LONG: nh = TUI_NumberSpinner(RX, MY + 9, "Height (1..255):", edState.psfTargetH, 1, 255, 1)
+    DIM nh AS LONG: nh = TUI_NumberSpinner(RX, MY + 9, "Height (4..64):", edState.psfTargetH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX, 1)
     IF nh <> edState.psfTargetH THEN
         edState.psfTargetH = nh
         edState.psfNeedsRefresh = _TRUE

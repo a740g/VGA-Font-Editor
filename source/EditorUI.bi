@@ -19,6 +19,12 @@ CONST EDITOR_ROWS& = 45&
 CONST EDITOR_UNDO_MAX& = 64&
 CONST EDITOR_STAR_COUNT& = 512&
 
+' Editor GUI glyph dimension bounds (BitmapFont itself allows any >= 1)
+CONST EDITOR_GLYPH_W_MIN& = 3&
+CONST EDITOR_GLYPH_W_MAX& = 32&
+CONST EDITOR_GLYPH_H_MIN& = 4&
+CONST EDITOR_GLYPH_H_MAX& = 64&
+
 ' Modal dialog identifiers
 CONST EDITOR_MODAL_NONE%% = 0%%
 CONST EDITOR_MODAL_NEW%% = 1%%
