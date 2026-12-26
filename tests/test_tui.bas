@@ -1,0 +1,157 @@
+'-----------------------------------------------------------------------------------------------------------------------
+' Automated unit tests for 32-bpp TUI surface, coordinate conversion, click hit-testing, and modal trapping
+' Copyright (c) 2026 Samuel Gomes
+'-----------------------------------------------------------------------------------------------------------------------
+
+$LET TEST_STRICT = TRUE
+$LET TEST_CONSOLE_ONLY = TRUE
+
+'$INCLUDE:'Catch.bi'
+'$INCLUDE:'../source/Bounds2f.bi'
+'$INCLUDE:'../source/Input.bi'
+'$INCLUDE:'../source/TUI.bi'
+
+TEST_BEGIN_ALL
+
+Test_SurfaceCoordConversion
+Test_CellSpaceClickHitTest
+Test_ModalFocusTrapping
+
+TEST_END_ALL
+
+''' @brief Verifies TUI_SetSurface, CellToPixel, and PixelToCell conversions with non-zero origin offsets.
+SUB Test_SurfaceCoordConversion ()
+    TEST_CASE_BEGIN "Surface coordinate conversions"
+
+    DIM surf AS LONG: surf = _NEWIMAGE(640, 480, 32)
+    TEST_REQUIRE surf < _INVALID_IMAGE, "create 32-bpp surface"
+    IF TEST_ABORTED THEN
+        TEST_CASE_END
+        EXIT SUB
+    END IF
+
+    TUI_SetSurface surf, 16, 12, 20
+    TEST_CHECK TUI_CellToPixelX(1) = 12, "cell X=1 -> originX=12"
+    TEST_CHECK TUI_CellToPixelY(1) = 20, "cell Y=1 -> originY=20"
+    TEST_CHECK TUI_CellToPixelX(5) = 12 + 4 * 8, "cell X=5 -> 44"
+    TEST_CHECK TUI_CellToPixelY(3) = 20 + 2 * 16, "cell Y=3 -> 52"
+
+    TEST_CHECK TUI_PixelToCellX(12!) = 1, "px 12 -> cell 1"
+    TEST_CHECK TUI_PixelToCellX(19.9!) = 1, "px 19.9 -> cell 1"
+    TEST_CHECK TUI_PixelToCellX(20!) = 2, "px 20 -> cell 2"
+    TEST_CHECK TUI_PixelToCellY(20!) = 1, "py 20 -> cell 1"
+    TEST_CHECK TUI_PixelToCellY(35.9!) = 1, "py 35.9 -> cell 1"
+    TEST_CHECK TUI_PixelToCellY(36!) = 2, "py 36 -> cell 2"
+
+    ' Verify negative offsets clamp predictably into <= 0 cell indices
+    TEST_CHECK TUI_PixelToCellX(4!) = 0, "px 4 -> cell 0"
+    TEST_CHECK TUI_PixelToCellY(4!) = 0, "py 4 -> cell 0"
+
+    ' Round-trip across cells
+    DIM cx AS LONG: cx = 17
+    DIM cy AS LONG: cy = 9
+    TEST_CHECK TUI_PixelToCellX(TUI_CellToPixelX(cx)) = cx, "X round-trip"
+    TEST_CHECK TUI_PixelToCellY(TUI_CellToPixelY(cy)) = cy, "Y round-trip"
+
+    _FREEIMAGE surf
+    TEST_CASE_END
+END SUB
+
+''' @brief Verifies cell-space TUI_IsMouseClickedInRect uses mouseDownCell/mouseUpCell and respects modal blocking.
+SUB Test_CellSpaceClickHitTest ()
+    SHARED __TUI AS __TUI_Context
+    TEST_CASE_BEGIN "Cell-space click hit testing"
+
+    DIM surf AS LONG: surf = _NEWIMAGE(320, 240, 32)
+    TEST_REQUIRE surf < _INVALID_IMAGE, "create surface"
+    IF TEST_ABORTED THEN
+        TEST_CASE_END
+        EXIT SUB
+    END IF
+
+    TUI_SetSurface surf, 16, 0, 0
+    TUI_SetModalState _FALSE, 0, 0, 0, 0
+    __TUI.mouseClickedL = _TRUE
+
+    ' Both press and release inside (5, 3)-(10, 6)
+    Vector2f_Set 6, 4, __TUI.mouseDownCell
+    Vector2f_Set 9, 5, __TUI.mouseUpCell
+    TEST_CHECK TUI_IsMouseClickedInRect(5, 3, 10, 6), "click inside cell rect"
+    TEST_CHECK_FALSE TUI_IsMouseClickedInRect(11, 3, 15, 6), "click outside cell rect"
+
+    ' Press inside, release outside -> must reject drag-out click
+    Vector2f_Set 6, 4, __TUI.mouseDownCell
+    Vector2f_Set 20, 4, __TUI.mouseUpCell
+    TEST_CHECK_FALSE TUI_IsMouseClickedInRect(5, 3, 10, 6), "reject press-in release-out"
+
+    ' Blocked when modal is active and not inside TUI_ModalBegin/End
+    Vector2f_Set 6, 4, __TUI.mouseDownCell
+    Vector2f_Set 6, 4, __TUI.mouseUpCell
+    TUI_SetModalState _TRUE, 1, 1, 20, 10
+    TEST_CHECK_FALSE TUI_IsMouseClickedInRect(5, 3, 10, 6), "blocked outside modal"
+
+    TUI_ModalBegin
+    TEST_CHECK TUI_IsMouseClickedInRect(5, 3, 10, 6), "allowed inside modal"
+    TUI_ModalEnd
+    TEST_CHECK_FALSE __TUI.mouseClickedL, "ModalEnd consumes unhandled click"
+
+    TUI_SetModalState _FALSE, 0, 0, 0, 0
+    _FREEIMAGE surf
+    TEST_CASE_END
+END SUB
+
+''' @brief Verifies modal widget ID bounds clamp focus inside active modal during TUI_End.
+SUB Test_ModalFocusTrapping ()
+    SHARED __TUI AS __TUI_Context
+    TEST_CASE_BEGIN "Modal focus trapping and surface restore"
+
+    DIM surf AS LONG: surf = _NEWIMAGE(320, 240, 32)
+    DIM callerDest AS LONG: callerDest = _DEST
+    TEST_REQUIRE surf < _INVALID_IMAGE, "create surface"
+    IF TEST_ABORTED THEN
+        TEST_CASE_END
+        EXIT SUB
+    END IF
+
+    TUI_SetSurface surf, 16, 0, 0
+    TUI_Begin
+    TUI_SetModalState _TRUE, 2, 2, 30, 12
+
+    ' Simulate 2 background widgets
+    __TUI.widgetCount = 2
+    TUI_ModalBegin
+    ' Simulate 3 modal widgets (IDs 3..5)
+    __TUI.widgetCount = 5
+    TUI_ModalEnd
+
+    __TUI.focusedId = 1 ' Attempt focus outside modal
+    __TUI.navNext = _FALSE
+    __TUI.navPrev = _FALSE
+    TUI_End
+
+    TEST_CHECK __TUI.focusedId = 3, "focus clamped up to first modal widget"
+    TEST_CHECK _DEST = callerDest, "TUI_End restores caller _DEST"
+
+    ' Wrap Prev from first modal widget -> last modal widget
+    TUI_Begin
+    TUI_SetModalState _TRUE, 2, 2, 30, 12
+    __TUI.widgetCount = 2
+    TUI_ModalBegin
+    __TUI.widgetCount = 5
+    TUI_ModalEnd
+    __TUI.focusedId = 2
+    __TUI.navPrev = _TRUE
+    __TUI.navNext = _FALSE
+    TUI_End
+    TEST_CHECK __TUI.focusedId = 5, "Shift+Tab wraps to last modal widget"
+
+    TUI_SetModalState _FALSE, 0, 0, 0, 0
+    _FREEIMAGE surf
+    TEST_CASE_END
+END SUB
+
+'$INCLUDE:'../source/Bounds2f.bm'
+'$INCLUDE:'../source/Input.bm'
+'$INCLUDE:'../source/Time.bm'
+'$INCLUDE:'../source/TUI.bm'
+'$INCLUDE:'../source/Vector2f.bm'

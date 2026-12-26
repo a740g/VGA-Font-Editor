@@ -1,0 +1,1982 @@
+'-----------------------------------------------------------------------------------------------------------------------
+' BitmapFont - Reusable 256-glyph bitmap font model, importers, software atlas, renderer, and exporters
+' Copyright (c) 2026 Samuel Gomes
+'-----------------------------------------------------------------------------------------------------------------------
+
+$INCLUDEONCE
+
+'$INCLUDE:'BitmapFont.bi'
+
+CONST __BITMAPFONT_PSF1_MAGIC0~%% = &H36~%%
+CONST __BITMAPFONT_PSF1_MAGIC1~%% = &H04~%%
+CONST __BITMAPFONT_PSF1_MODE0~%% = &H00~%%
+CONST __BITMAPFONT_MAX_LONG& = 2147483647&
+CONST __BITMAPFONT_MAX_COLOR~& = &HFFFFFFFF~&
+CONST __BITMAPFONT_TRANSPARENT~& = &H00000000~&
+CONST __BITMAPFONT_OPAQUE_BLACK~& = &HFF000000~&
+
+''' @brief Initializes a blank 256-glyph bitmap font with the specified glyph dimensions.
+''' @param fontData Font instance to initialize. Any existing atlas image is freed first.
+''' @param glyphW Glyph width in pixels (must be >= 1).
+''' @param glyphH Glyph height in pixels (must be >= 1).
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_Create (fontData AS BitmapFont, glyphW AS LONG, glyphH AS LONG) AS _BYTE
+    BitmapFont_Free fontData
+
+    IF glyphW < 1 _ORELSE glyphH < 1 THEN
+        fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    DIM rowBytes AS LONG: rowBytes = (glyphW + 7) \ 8
+    DIM totalCheck AS _INTEGER64: totalCheck = rowBytes
+    totalCheck = totalCheck * glyphH * BITMAPFONT_GLYPH_COUNT
+
+    IF totalCheck <= 0 _ORELSE totalCheck > __BITMAPFONT_MAX_LONG THEN
+        fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    DIM glyphBytes AS LONG: glyphBytes = rowBytes * glyphH
+    DIM totalBytes AS LONG: totalBytes = glyphBytes * BITMAPFONT_GLYPH_COUNT
+
+    fontData.pixelFormat = BITMAPFONT_FORMAT_MONO1
+    fontData.glyphW = glyphW
+    fontData.glyphH = glyphH
+    fontData.rowBytes = rowBytes
+    fontData.glyphBytes = glyphBytes
+    fontData.glyphData = STRING$(totalBytes, _ASC_NUL)
+    fontData.atlasCols = BITMAPFONT_ATLAS_COLS_DEFAULT
+    fontData.atlasRows = BITMAPFONT_GLYPH_COUNT \ BITMAPFONT_ATLAS_COLS_DEFAULT
+    fontData.atlasFgColor = __BITMAPFONT_MAX_COLOR
+    fontData.atlasBgColor = __BITMAPFONT_TRANSPARENT
+    fontData.swAtlas = 0
+    fontData.swDirty = _TRUE
+    fontData.lastError = BITMAPFONT_OK
+    fontData.meta.sourceFormat = BITMAPFONT_SRC_CREATED
+    fontData.meta.originalWidth = glyphW
+    fontData.meta.originalHeight = glyphH
+    fontData.meta.originalCellCount = BITMAPFONT_GLYPH_COUNT
+    fontData.isValid = _TRUE
+
+    BitmapFont_Create = _TRUE
+END FUNCTION
+
+''' @brief Deep-copies canonical glyph data and metadata from srcFont into dstFont without sharing atlas handles.
+''' @param srcFont Source font instance.
+''' @param dstFont Destination font instance. Any existing atlas image in dstFont is freed. Safe when aliasing srcFont.
+SUB BitmapFont_Clone (srcFont AS BitmapFont, dstFont AS BitmapFont)
+    DIM copyFont AS BitmapFont
+    copyFont = srcFont
+    copyFont.swAtlas = 0
+    copyFont.swDirty = _TRUE
+
+    BitmapFont_Free dstFont
+    dstFont = copyFont
+END SUB
+
+''' @brief Releases any allocated software atlas image and resets the font instance to an invalid empty state.
+''' @param fontData Font instance to release. Safe to call repeatedly.
+SUB BitmapFont_Free (fontData AS BitmapFont)
+    IF fontData.swAtlas < _INVALID_IMAGE THEN
+        _FREEIMAGE fontData.swAtlas
+    END IF
+
+    DIM emptyFont AS BitmapFont
+    fontData = emptyFont
+END SUB
+
+''' @brief Loads a raw 256-glyph 8-pixel-wide VGA ROM font dump from disk.
+''' @param fontData Font instance to populate.
+''' @param fileName Path to the raw font file.
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_LoadRaw (fontData AS BitmapFont, fileName AS STRING) AS _BYTE
+    IF LEN(fileName) = 0 THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    IF NOT _FILEEXISTS(fileName) THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_FILE_NOT_FOUND
+        EXIT FUNCTION
+    END IF
+
+    DIM buffer AS STRING: buffer = _READFILE$(fileName)
+    IF BitmapFont_LoadRawMemory(fontData, buffer) THEN
+        fontData.meta.sourcePath = fileName
+        BitmapFont_LoadRaw = _TRUE
+    END IF
+END FUNCTION
+
+''' @brief Decodes a raw 256-glyph 8-pixel-wide VGA ROM font dump from an in-memory buffer.
+''' @param fontData Font instance to populate.
+''' @param buffer Raw font bytes (nonzero multiple of 256, height 1..255). Plain-text Unicode map files are rejected.
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_LoadRawMemory (fontData AS BitmapFont, buffer AS STRING) AS _BYTE
+    DIM bufferLen AS LONG: bufferLen = LEN(buffer)
+
+    IF bufferLen = 0 THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    ' Reject plain-text Unicode mapping tables (such as *.256 files in fonts/raw/)
+    IF bufferLen >= 4 _ANDALSO UCASE$(LEFT$(buffer, 4)) = "U+00" THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_UNSUPPORTED_FMT
+        EXIT FUNCTION
+    END IF
+
+    IF bufferLen MOD BITMAPFONT_GLYPH_COUNT <> 0 THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    DIM glyphH AS LONG: glyphH = bufferLen \ BITMAPFONT_GLYPH_COUNT
+    IF glyphH < BITMAPFONT_PSF1_HEIGHT_MIN _ORELSE glyphH > BITMAPFONT_PSF1_HEIGHT_MAX THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_HEIGHT_RANGE
+        EXIT FUNCTION
+    END IF
+
+    IF NOT BitmapFont_Create(fontData, BITMAPFONT_PSF1_WIDTH, glyphH) THEN EXIT FUNCTION
+
+    fontData.glyphData = buffer
+    fontData.meta.sourceFormat = BITMAPFONT_SRC_RAW
+    fontData.meta.originalWidth = BITMAPFONT_PSF1_WIDTH
+    fontData.meta.originalHeight = glyphH
+    fontData.meta.originalCellCount = BITMAPFONT_GLYPH_COUNT
+    fontData.lastError = BITMAPFONT_OK
+    fontData.swDirty = _TRUE
+
+    BitmapFont_LoadRawMemory = _TRUE
+END FUNCTION
+
+''' @brief Encodes a conforming 256-glyph font (width 8, height 1..255) to PSF1 binary format (mode 0, no Unicode table).
+''' @param fontData Source font instance.
+''' @param outBuffer Receives the encoded PSF1 bytes on success, or an empty string on failure.
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_EncodePSF1 (fontData AS BitmapFont, outBuffer AS STRING) AS _BYTE
+    outBuffer = _STR_EMPTY
+
+    IF NOT fontData.isValid THEN
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    IF fontData.glyphW <> BITMAPFONT_PSF1_WIDTH THEN
+        fontData.lastError = BITMAPFONT_ERR_WIDTH_NOT_8
+        EXIT FUNCTION
+    END IF
+
+    IF fontData.glyphH < BITMAPFONT_PSF1_HEIGHT_MIN _ORELSE fontData.glyphH > BITMAPFONT_PSF1_HEIGHT_MAX THEN
+        fontData.lastError = BITMAPFONT_ERR_HEIGHT_RANGE
+        EXIT FUNCTION
+    END IF
+
+    IF LEN(fontData.glyphData) <> BITMAPFONT_GLYPH_COUNT * fontData.glyphH THEN
+        fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    outBuffer = CHR$(__BITMAPFONT_PSF1_MAGIC0) + CHR$(__BITMAPFONT_PSF1_MAGIC1) + CHR$(__BITMAPFONT_PSF1_MODE0) + CHR$(fontData.glyphH) + fontData.glyphData
+    fontData.lastError = BITMAPFONT_OK
+
+    BitmapFont_EncodePSF1 = _TRUE
+END FUNCTION
+
+''' @brief Saves a conforming 256-glyph font (width 8, height 1..255) to disk as a PSF1 file (mode 0, no Unicode table).
+''' @param fontData Source font instance.
+''' @param fileName Destination PSF1 file path.
+''' @param overwrite _TRUE to overwrite an existing file, _FALSE to fail with BITMAPFONT_ERR_FILE_EXISTS.
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_SavePSF1 (fontData AS BitmapFont, fileName AS STRING, overwrite AS _BYTE) AS _BYTE
+    IF LEN(fileName) = 0 THEN
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    IF NOT overwrite _ANDALSO _FILEEXISTS(fileName) THEN
+        fontData.lastError = BITMAPFONT_ERR_FILE_EXISTS
+        EXIT FUNCTION
+    END IF
+
+    IF NOT __BitmapFont_ParentDirExists(fileName) THEN
+        fontData.lastError = BITMAPFONT_ERR_IO
+        EXIT FUNCTION
+    END IF
+
+    DIM psfData AS STRING
+    IF NOT BitmapFont_EncodePSF1(fontData, psfData) THEN EXIT FUNCTION
+
+    _WRITEFILE fileName, psfData
+    IF NOT _FILEEXISTS(fileName) THEN
+        fontData.lastError = BITMAPFONT_ERR_IO
+        EXIT FUNCTION
+    END IF
+
+    fontData.lastError = BITMAPFONT_OK
+    BitmapFont_SavePSF1 = _TRUE
+END FUNCTION
+
+''' @brief Creates a resized copy of all 256 glyphs by cropping or padding the canvas according to alignment.
+''' @param srcFont Source font instance.
+''' @param dstFont Destination font instance. Safe when aliasing srcFont.
+''' @param newW Target glyph width in pixels (must be >= 1).
+''' @param newH Target glyph height in pixels (must be >= 1).
+''' @param alignX Horizontal alignment (BITMAPFONT_ALIGN_LEFT, _CENTER, or _RIGHT).
+''' @param alignY Vertical alignment (BITMAPFONT_VALIGN_TOP, _CENTER, or _BOTTOM).
+''' @return _TRUE on success, otherwise _FALSE (check dstFont.lastError).
+FUNCTION BitmapFont_ResizeCanvas (srcFont AS BitmapFont, dstFont AS BitmapFont, newW AS LONG, newH AS LONG, alignX AS _UNSIGNED _BYTE, alignY AS _UNSIGNED _BYTE) AS _BYTE
+    IF NOT srcFont.isValid THEN
+        dstFont.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    IF newW < 1 _ORELSE newH < 1 THEN
+        dstFont.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    DIM outFont AS BitmapFont
+    IF NOT BitmapFont_Create(outFont, newW, newH) THEN
+        dstFont.lastError = outFont.lastError
+        EXIT FUNCTION
+    END IF
+
+    DIM offsetX AS LONG
+    SELECT CASE alignX
+        CASE BITMAPFONT_ALIGN_CENTER
+            offsetX = (newW - srcFont.glyphW) \ 2
+        CASE BITMAPFONT_ALIGN_RIGHT
+            offsetX = newW - srcFont.glyphW
+        CASE ELSE
+            offsetX = 0
+    END SELECT
+
+    DIM offsetY AS LONG
+    SELECT CASE alignY
+        CASE BITMAPFONT_VALIGN_CENTER
+            offsetY = (newH - srcFont.glyphH) \ 2
+        CASE BITMAPFONT_VALIGN_BOTTOM
+            offsetY = newH - srcFont.glyphH
+        CASE ELSE
+            offsetY = 0
+    END SELECT
+
+    DIM AS LONG glyphIdx, srcX, srcY, dstX, dstY
+    FOR glyphIdx = 0 TO BITMAPFONT_GLYPH_COUNT - 1
+        FOR srcY = 0 TO srcFont.glyphH - 1
+            dstY = srcY + offsetY
+            IF dstY >= 0 _ANDALSO dstY < newH THEN
+                FOR srcX = 0 TO srcFont.glyphW - 1
+                    dstX = srcX + offsetX
+                    IF dstX >= 0 _ANDALSO dstX < newW THEN
+                        IF BitmapFont_GetGlyphPixel(srcFont, glyphIdx, srcX, srcY) THEN
+                            BitmapFont_SetGlyphPixel outFont, glyphIdx, dstX, dstY, _TRUE
+                        END IF
+                    END IF
+                NEXT srcX
+            END IF
+        NEXT srcY
+    NEXT glyphIdx
+
+    outFont.meta = srcFont.meta
+    outFont.atlasCols = srcFont.atlasCols
+    outFont.atlasRows = srcFont.atlasRows
+    outFont.atlasFgColor = srcFont.atlasFgColor
+    outFont.atlasBgColor = srcFont.atlasBgColor
+    outFont.lastError = BITMAPFONT_OK
+
+    BitmapFont_Free dstFont
+    dstFont = outFont
+
+    BitmapFont_ResizeCanvas = _TRUE
+END FUNCTION
+
+''' @brief Creates a resampled copy of all 256 glyphs using exact box-area coverage filtering.
+''' @param srcFont Source font instance.
+''' @param dstFont Destination font instance. Safe when aliasing srcFont.
+''' @param newW Target glyph width in pixels (must be >= 1).
+''' @param newH Target glyph height in pixels (must be >= 1).
+''' @param threshold Coverage cutoff 1..255 (0 uses BITMAPFONT_DEFAULT_THRESHOLD).
+''' @return _TRUE on success, otherwise _FALSE (check dstFont.lastError).
+FUNCTION BitmapFont_Resample (srcFont AS BitmapFont, dstFont AS BitmapFont, newW AS LONG, newH AS LONG, threshold AS _UNSIGNED _BYTE) AS _BYTE
+    IF NOT srcFont.isValid THEN
+        dstFont.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    IF newW < 1 _ORELSE newH < 1 THEN
+        dstFont.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    DIM outFont AS BitmapFont
+    IF NOT BitmapFont_Create(outFont, newW, newH) THEN
+        dstFont.lastError = outFont.lastError
+        EXIT FUNCTION
+    END IF
+
+    DIM threshVal AS _INTEGER64: threshVal = threshold
+    IF threshVal = 0 THEN threshVal = BITMAPFONT_DEFAULT_THRESHOLD
+
+    DIM srcW AS LONG: srcW = srcFont.glyphW
+    DIM srcH AS LONG: srcH = srcFont.glyphH
+    DIM totalArea AS _INTEGER64: totalArea = srcW
+    totalArea = totalArea * srcH
+
+    DIM AS LONG glyphIdx, dx, dy, ix, iy, ixStart, ixEnd, iyStart, iyEnd
+    DIM AS _INTEGER64 srcX0, srcX1, srcY0, srcY1, ox0, ox1, oy0, oy1, wx, wy, litArea
+
+    FOR glyphIdx = 0 TO BITMAPFONT_GLYPH_COUNT - 1
+        FOR dy = 0 TO newH - 1
+            srcY0 = dy
+            srcY0 = srcY0 * srcH
+            srcY1 = dy + 1
+            srcY1 = srcY1 * srcH
+            iyStart = srcY0 \ newH
+            iyEnd = (srcY1 - 1) \ newH
+
+            FOR dx = 0 TO newW - 1
+                srcX0 = dx
+                srcX0 = srcX0 * srcW
+                srcX1 = dx + 1
+                srcX1 = srcX1 * srcW
+                ixStart = srcX0 \ newW
+                ixEnd = (srcX1 - 1) \ newW
+
+                litArea = 0
+                FOR iy = iyStart TO iyEnd
+                    oy0 = iy
+                    oy0 = oy0 * newH
+                    IF oy0 < srcY0 THEN oy0 = srcY0
+
+                    oy1 = iy + 1
+                    oy1 = oy1 * newH
+                    IF oy1 > srcY1 THEN oy1 = srcY1
+
+                    wy = oy1 - oy0
+                    FOR ix = ixStart TO ixEnd
+                        IF BitmapFont_GetGlyphPixel(srcFont, glyphIdx, ix, iy) THEN
+                            ox0 = ix
+                            ox0 = ox0 * newW
+                            IF ox0 < srcX0 THEN ox0 = srcX0
+
+                            ox1 = ix + 1
+                            ox1 = ox1 * newW
+                            IF ox1 > srcX1 THEN ox1 = srcX1
+
+                            wx = ox1 - ox0
+                            litArea = litArea + wx * wy
+                        END IF
+                    NEXT ix
+                NEXT iy
+
+                IF litArea * 255 >= threshVal * totalArea THEN
+                    BitmapFont_SetGlyphPixel outFont, glyphIdx, dx, dy, _TRUE
+                END IF
+            NEXT dx
+        NEXT dy
+    NEXT glyphIdx
+
+    outFont.meta = srcFont.meta
+    outFont.atlasCols = srcFont.atlasCols
+    outFont.atlasRows = srcFont.atlasRows
+    outFont.atlasFgColor = srcFont.atlasFgColor
+    outFont.atlasBgColor = srcFont.atlasBgColor
+    outFont.lastError = BITMAPFONT_OK
+
+    BitmapFont_Free dstFont
+    dstFont = outFont
+
+    BitmapFont_Resample = _TRUE
+END FUNCTION
+
+''' @brief Returns the glyph width in pixels of the font, or 0 if invalid.
+''' @param fontData Font instance.
+''' @return Glyph width in pixels.
+FUNCTION BitmapFont_GetWidth (fontData AS BitmapFont) AS LONG
+    IF fontData.isValid THEN BitmapFont_GetWidth = fontData.glyphW
+END FUNCTION
+
+''' @brief Returns the glyph height in pixels of the font, or 0 if invalid.
+''' @param fontData Font instance.
+''' @return Glyph height in pixels.
+FUNCTION BitmapFont_GetHeight (fontData AS BitmapFont) AS LONG
+    IF fontData.isValid THEN BitmapFont_GetHeight = fontData.glyphH
+END FUNCTION
+
+''' @brief Returns the native pixel width of a string rendered with the font.
+''' @param fontData Font instance.
+''' @param text String to measure.
+''' @return Width in pixels, or 0 if fontData is invalid.
+FUNCTION BitmapFont_GetStringWidth (fontData AS BitmapFont, text AS STRING) AS LONG
+    IF fontData.isValid THEN BitmapFont_GetStringWidth = LEN(text) * fontData.glyphW
+END FUNCTION
+
+''' @brief Returns the scaled pixel width of a string rendered with the font.
+''' @param fontData Font instance.
+''' @param text String to measure.
+''' @param scale Uniform scaling factor (must be > 0).
+''' @return Pixel width rounded to nearest integer, or 0 if invalid or scale <= 0.
+FUNCTION BitmapFont_GetStringWidthScaled (fontData AS BitmapFont, text AS STRING, scale AS SINGLE) AS LONG
+    IF fontData.isValid _ANDALSO scale > 0! THEN
+        BitmapFont_GetStringWidthScaled = INT(LEN(text) * fontData.glyphW * scale + 0.5!)
+    END IF
+END FUNCTION
+
+''' @brief Returns the last BITMAPFONT_ERR_* status code recorded on the font instance.
+''' @param fontData Font instance.
+''' @return Last error code (BITMAPFONT_OK when no error occurred).
+FUNCTION BitmapFont_GetLastError (fontData AS BitmapFont) AS LONG
+    BitmapFont_GetLastError = fontData.lastError
+END FUNCTION
+
+''' @brief Returns a human-readable message for a BITMAPFONT_ERR_* code.
+''' @param errorCode Error code value.
+''' @return Descriptive message string.
+FUNCTION BitmapFont_GetErrorText (errorCode AS LONG) AS STRING
+    SELECT CASE errorCode
+        CASE BITMAPFONT_OK
+            BitmapFont_GetErrorText = "OK"
+        CASE BITMAPFONT_ERR_INVALID_ARG
+            BitmapFont_GetErrorText = "Invalid argument or uninitialized font"
+        CASE BITMAPFONT_ERR_FILE_NOT_FOUND
+            BitmapFont_GetErrorText = "File not found"
+        CASE BITMAPFONT_ERR_FILE_EXISTS
+            BitmapFont_GetErrorText = "Destination file already exists"
+        CASE BITMAPFONT_ERR_IO
+            BitmapFont_GetErrorText = "File I/O error"
+        CASE BITMAPFONT_ERR_UNSUPPORTED_FMT
+            BitmapFont_GetErrorText = "Unsupported font format"
+        CASE BITMAPFONT_ERR_BAD_DIMENSIONS
+            BitmapFont_GetErrorText = "Invalid font or glyph dimensions"
+        CASE BITMAPFONT_ERR_GLYPH_OOB
+            BitmapFont_GetErrorText = "Glyph index out of bounds"
+        CASE BITMAPFONT_ERR_IMAGE_ALLOC
+            BitmapFont_GetErrorText = "Failed to allocate image handle"
+        CASE BITMAPFONT_ERR_LOADFONT_FAILED
+            BitmapFont_GetErrorText = "Failed to load font with _LOADFONT"
+        CASE BITMAPFONT_ERR_WIDTH_NOT_8
+            BitmapFont_GetErrorText = "PSF1 export requires glyph width of 8 pixels"
+        CASE BITMAPFONT_ERR_HEIGHT_RANGE
+            BitmapFont_GetErrorText = "PSF1 height must be between 1 and 255 pixels"
+        CASE BITMAPFONT_ERR_LOSSY_FORMAT
+            BitmapFont_GetErrorText = "Only lossless image formats are supported"
+        CASE BITMAPFONT_ERR_EXT_MISMATCH
+            BitmapFont_GetErrorText = "File extension does not match image format"
+        CASE ELSE
+            BitmapFont_GetErrorText = "Unknown error"
+    END SELECT
+END FUNCTION
+
+''' @brief Reads a single pixel from a glyph in canonical MSB-first monochrome storage.
+''' @param fontData Font instance.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @param x Pixel column (0 to glyphW - 1).
+''' @param y Pixel row (0 to glyphH - 1).
+''' @return _TRUE if set, _FALSE if clear or out of bounds.
+FUNCTION BitmapFont_GetGlyphPixel (fontData AS BitmapFont, glyphIdx AS LONG, x AS LONG, y AS LONG) AS _BYTE
+    IF NOT fontData.isValid THEN EXIT FUNCTION
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT FUNCTION
+    IF x < 0 _ORELSE x >= fontData.glyphW _ORELSE y < 0 _ORELSE y >= fontData.glyphH THEN EXIT FUNCTION
+
+    DIM byteIdx AS LONG: byteIdx = glyphIdx * fontData.glyphBytes + y * fontData.rowBytes + (x \ 8) + 1
+    DIM bitPos AS LONG: bitPos = 7 - (x AND 7)
+
+    BitmapFont_GetGlyphPixel = _READBIT(ASC(fontData.glyphData, byteIdx), bitPos) <> 0
+END FUNCTION
+
+''' @brief Sets or clears a single pixel in a glyph and marks the atlas cell dirty when changed.
+''' @param fontData Font instance to modify.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @param x Pixel column (0 to glyphW - 1).
+''' @param y Pixel row (0 to glyphH - 1).
+''' @param isSet _TRUE to set the pixel, _FALSE to clear it.
+SUB BitmapFont_SetGlyphPixel (fontData AS BitmapFont, glyphIdx AS LONG, x AS LONG, y AS LONG, isSet AS _BYTE)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT SUB
+    IF x < 0 _ORELSE x >= fontData.glyphW _ORELSE y < 0 _ORELSE y >= fontData.glyphH THEN EXIT SUB
+
+    DIM byteIdx AS LONG: byteIdx = glyphIdx * fontData.glyphBytes + y * fontData.rowBytes + (x \ 8) + 1
+    DIM bitPos AS LONG: bitPos = 7 - (x AND 7)
+    DIM oldVal AS _UNSIGNED _BYTE: oldVal = ASC(fontData.glyphData, byteIdx)
+    DIM newVal AS _UNSIGNED _BYTE
+
+    IF isSet THEN
+        newVal = _SETBIT(oldVal, bitPos)
+    ELSE
+        newVal = _RESETBIT(oldVal, bitPos)
+    END IF
+
+    IF newVal <> oldVal THEN
+        ASC(fontData.glyphData, byteIdx) = newVal
+        __BitmapFont_MarkGlyphDirty fontData, glyphIdx
+    END IF
+END SUB
+
+''' @brief Returns the packed MSB-first bitmap string for a single glyph.
+''' @param fontData Font instance.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @return Packed glyph bytes of length fontData.glyphBytes, or empty string if invalid/out of bounds.
+FUNCTION BitmapFont_GetGlyphBitmap (fontData AS BitmapFont, glyphIdx AS LONG) AS STRING
+    IF NOT fontData.isValid THEN EXIT FUNCTION
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT FUNCTION
+
+    BitmapFont_GetGlyphBitmap = MID$(fontData.glyphData, glyphIdx * fontData.glyphBytes + 1, fontData.glyphBytes)
+END FUNCTION
+
+''' @brief Replaces the packed MSB-first bitmap data for a single glyph.
+''' @param fontData Font instance to modify.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @param glyphBitmap Packed bytes of exact length fontData.glyphBytes.
+SUB BitmapFont_SetGlyphBitmap (fontData AS BitmapFont, glyphIdx AS LONG, glyphBitmap AS STRING)
+    IF NOT fontData.isValid THEN EXIT SUB
+
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN
+        fontData.lastError = BITMAPFONT_ERR_GLYPH_OOB
+        EXIT SUB
+    END IF
+
+    IF LEN(glyphBitmap) <> fontData.glyphBytes THEN
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT SUB
+    END IF
+
+    MID$(fontData.glyphData, glyphIdx * fontData.glyphBytes + 1, fontData.glyphBytes) = glyphBitmap
+    __BitmapFont_MaskTrailingBits fontData, glyphIdx
+    fontData.lastError = BITMAPFONT_OK
+    __BitmapFont_MarkGlyphDirty fontData, glyphIdx
+END SUB
+
+''' @brief Clears all pixels in the specified glyph to 0.
+''' @param fontData Font instance to modify.
+''' @param glyphIdx Glyph index (0 to 255).
+SUB BitmapFont_ClearGlyph (fontData AS BitmapFont, glyphIdx AS LONG)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT SUB
+
+    MID$(fontData.glyphData, glyphIdx * fontData.glyphBytes + 1, fontData.glyphBytes) = STRING$(fontData.glyphBytes, _ASC_NUL)
+    __BitmapFont_MarkGlyphDirty fontData, glyphIdx
+END SUB
+
+''' @brief Sets all valid pixels in the specified glyph to 1 (leaving unused trailing bits cleared).
+''' @param fontData Font instance to modify.
+''' @param glyphIdx Glyph index (0 to 255).
+SUB BitmapFont_FillGlyph (fontData AS BitmapFont, glyphIdx AS LONG)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT SUB
+
+    MID$(fontData.glyphData, glyphIdx * fontData.glyphBytes + 1, fontData.glyphBytes) = STRING$(fontData.glyphBytes, 255~%%)
+    __BitmapFont_MaskTrailingBits fontData, glyphIdx
+    __BitmapFont_MarkGlyphDirty fontData, glyphIdx
+END SUB
+
+''' @brief Inverts all valid pixels in the specified glyph (leaving unused trailing bits cleared).
+''' @param fontData Font instance to modify.
+''' @param glyphIdx Glyph index (0 to 255).
+SUB BitmapFont_InvertGlyph (fontData AS BitmapFont, glyphIdx AS LONG)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT SUB
+
+    DIM baseIdx AS LONG: baseIdx = glyphIdx * fontData.glyphBytes + 1
+    DIM i AS LONG
+    FOR i = baseIdx TO baseIdx + fontData.glyphBytes - 1
+        ASC(fontData.glyphData, i) = ASC(fontData.glyphData, i) XOR 255~%%
+    NEXT i
+
+    __BitmapFont_MaskTrailingBits fontData, glyphIdx
+    __BitmapFont_MarkGlyphDirty fontData, glyphIdx
+END SUB
+
+''' @brief Mirrors the specified glyph horizontally.
+''' @param fontData Font instance to modify.
+''' @param glyphIdx Glyph index (0 to 255).
+SUB BitmapFont_FlipGlyphH (fontData AS BitmapFont, glyphIdx AS LONG)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT SUB
+    IF fontData.glyphW <= 1 THEN EXIT SUB
+
+    DIM AS LONG x, y, halfW, rightX
+    DIM AS _BYTE leftBit, rightBit
+    halfW = fontData.glyphW \ 2
+
+    FOR y = 0 TO fontData.glyphH - 1
+        FOR x = 0 TO halfW - 1
+            rightX = fontData.glyphW - 1 - x
+            leftBit = BitmapFont_GetGlyphPixel(fontData, glyphIdx, x, y)
+            rightBit = BitmapFont_GetGlyphPixel(fontData, glyphIdx, rightX, y)
+            IF leftBit <> rightBit THEN
+                BitmapFont_SetGlyphPixel fontData, glyphIdx, x, y, rightBit
+                BitmapFont_SetGlyphPixel fontData, glyphIdx, rightX, y, leftBit
+            END IF
+        NEXT x
+    NEXT y
+END SUB
+
+''' @brief Mirrors the specified glyph vertically.
+''' @param fontData Font instance to modify.
+''' @param glyphIdx Glyph index (0 to 255).
+SUB BitmapFont_FlipGlyphV (fontData AS BitmapFont, glyphIdx AS LONG)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT SUB
+    IF fontData.glyphH <= 1 THEN EXIT SUB
+
+    DIM baseIdx AS LONG: baseIdx = glyphIdx * fontData.glyphBytes + 1
+    DIM rowBytes AS LONG: rowBytes = fontData.rowBytes
+    DIM halfH AS LONG: halfH = fontData.glyphH \ 2
+    DIM AS LONG y, topPos, botPos
+    DIM tempRow AS STRING
+
+    FOR y = 0 TO halfH - 1
+        topPos = baseIdx + y * rowBytes
+        botPos = baseIdx + (fontData.glyphH - 1 - y) * rowBytes
+        tempRow = MID$(fontData.glyphData, topPos, rowBytes)
+        MID$(fontData.glyphData, topPos, rowBytes) = MID$(fontData.glyphData, botPos, rowBytes)
+        MID$(fontData.glyphData, botPos, rowBytes) = tempRow
+    NEXT y
+
+    __BitmapFont_MarkGlyphDirty fontData, glyphIdx
+END SUB
+
+''' @brief Shifts all pixels in the specified glyph by (deltaX, deltaY).
+''' @param fontData Font instance to modify.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @param deltaX Horizontal shift in pixels (positive moves right).
+''' @param deltaY Vertical shift in pixels (positive moves down).
+''' @param wrapAround _TRUE to wrap shifted pixels modulo glyph dimensions, _FALSE to clip.
+SUB BitmapFont_ShiftGlyph (fontData AS BitmapFont, glyphIdx AS LONG, deltaX AS LONG, deltaY AS LONG, wrapAround AS _BYTE)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT SUB
+    IF deltaX = 0 _ANDALSO deltaY = 0 THEN EXIT SUB
+
+    DIM glyphW AS LONG: glyphW = fontData.glyphW
+    DIM glyphH AS LONG: glyphH = fontData.glyphH
+    DIM rowBytes AS LONG: rowBytes = fontData.rowBytes
+    DIM srcBmp AS STRING: srcBmp = MID$(fontData.glyphData, glyphIdx * fontData.glyphBytes + 1, fontData.glyphBytes)
+
+    MID$(fontData.glyphData, glyphIdx * fontData.glyphBytes + 1, fontData.glyphBytes) = STRING$(fontData.glyphBytes, _ASC_NUL)
+
+    DIM AS LONG sx, sy, dx, dy, srcByteIdx, srcBitPos
+    FOR sy = 0 TO glyphH - 1
+        dy = sy + deltaY
+        IF wrapAround THEN
+            dy = ((dy MOD glyphH) + glyphH) MOD glyphH
+        END IF
+
+        IF dy >= 0 _ANDALSO dy < glyphH THEN
+            FOR sx = 0 TO glyphW - 1
+                srcByteIdx = sy * rowBytes + (sx \ 8) + 1
+                srcBitPos = 7 - (sx AND 7)
+                IF _READBIT(ASC(srcBmp, srcByteIdx), srcBitPos) <> 0 THEN
+                    dx = sx + deltaX
+                    IF wrapAround THEN
+                        dx = ((dx MOD glyphW) + glyphW) MOD glyphW
+                    END IF
+
+                    IF dx >= 0 _ANDALSO dx < glyphW THEN
+                        BitmapFont_SetGlyphPixel fontData, glyphIdx, dx, dy, _TRUE
+                    END IF
+                END IF
+            NEXT sx
+        END IF
+    NEXT sy
+
+    __BitmapFont_MarkGlyphDirty fontData, glyphIdx
+END SUB
+
+''' @brief Sets or clears an entire horizontal row in the specified glyph.
+''' @param fontData Font instance to modify.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @param rowY Row index (0 to glyphH - 1).
+''' @param isSet _TRUE to fill the row, _FALSE to clear it.
+SUB BitmapFont_DrawGlyphLineH (fontData AS BitmapFont, glyphIdx AS LONG, rowY AS LONG, isSet AS _BYTE)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT SUB
+    IF rowY < 0 _ORELSE rowY >= fontData.glyphH THEN EXIT SUB
+
+    DIM rowPos AS LONG: rowPos = glyphIdx * fontData.glyphBytes + rowY * fontData.rowBytes + 1
+    IF isSet THEN
+        MID$(fontData.glyphData, rowPos, fontData.rowBytes) = STRING$(fontData.rowBytes, 255~%%)
+        __BitmapFont_MaskTrailingBits fontData, glyphIdx
+    ELSE
+        MID$(fontData.glyphData, rowPos, fontData.rowBytes) = STRING$(fontData.rowBytes, _ASC_NUL)
+    END IF
+
+    __BitmapFont_MarkGlyphDirty fontData, glyphIdx
+END SUB
+
+''' @brief Sets or clears an entire vertical column in the specified glyph.
+''' @param fontData Font instance to modify.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @param colX Column index (0 to glyphW - 1).
+''' @param isSet _TRUE to fill the column, _FALSE to clear it.
+SUB BitmapFont_DrawGlyphLineV (fontData AS BitmapFont, glyphIdx AS LONG, colX AS LONG, isSet AS _BYTE)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT SUB
+    IF colX < 0 _ORELSE colX >= fontData.glyphW THEN EXIT SUB
+
+    DIM y AS LONG
+    FOR y = 0 TO fontData.glyphH - 1
+        BitmapFont_SetGlyphPixel fontData, glyphIdx, colX, y, isSet
+    NEXT y
+END SUB
+
+''' @brief Copies the matching QB64-PE built-in CP437 glyph (8, 14, or 16) centered into the specified glyph.
+''' @param fontData Font instance to modify.
+''' @param glyphIdx Glyph index (0 to 255).
+SUB BitmapFont_SetGlyphBuiltin (fontData AS BitmapFont, glyphIdx AS LONG)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT SUB
+
+    DIM tempImg AS LONG: tempImg = _NEWIMAGE(16, 16, 32)
+    IF tempImg >= _INVALID_IMAGE THEN
+        fontData.lastError = BITMAPFONT_ERR_IMAGE_ALLOC
+        EXIT SUB
+    END IF
+
+    DIM oldDest AS LONG: oldDest = _DEST
+
+    _DEST tempImg
+    _DONTBLEND
+
+    SELECT CASE fontData.glyphH
+        CASE IS >= 15
+            _FONT 16
+        CASE IS >= 13
+            _FONT 14
+        CASE ELSE
+            _FONT 8
+    END SELECT
+
+    DIM fw AS LONG: fw = _FONTWIDTH
+    DIM fh AS LONG: fh = _FONTHEIGHT
+    IF fw < 1 THEN fw = 8
+    IF fh < 1 THEN fh = 8
+
+    LINE (0, 0)-(15, 15), __BITMAPFONT_OPAQUE_BLACK, BF
+    COLOR __BITMAPFONT_MAX_COLOR, __BITMAPFONT_OPAQUE_BLACK
+    _PRINTMODE _FILLBACKGROUND
+    _PRINTSTRING (0, 0), CHR$(glyphIdx)
+
+    DIM memImg AS _MEM: memImg = _MEMIMAGE(tempImg)
+    IF memImg.SIZE > 0 THEN
+        BitmapFont_ClearGlyph fontData, glyphIdx
+
+        DIM startX AS LONG: startX = (fontData.glyphW - fw) \ 2
+        DIM startY AS LONG: startY = (fontData.glyphH - fh) \ 2
+        DIM AS LONG x, y, dstX, dstY
+        DIM pxColor AS _UNSIGNED LONG
+        DIM rowOffset AS _OFFSET
+
+        FOR y = 0 TO fh - 1
+            dstY = startY + y
+            IF dstY >= 0 _ANDALSO dstY < fontData.glyphH THEN
+                rowOffset = memImg.OFFSET + (y * 16 * 4)
+                FOR x = 0 TO fw - 1
+                    dstX = startX + x
+                    IF dstX >= 0 _ANDALSO dstX < fontData.glyphW THEN
+                        _MEMGET memImg, rowOffset + (x * 4), pxColor
+                        IF _RED32(pxColor) >= BITMAPFONT_DEFAULT_THRESHOLD THEN
+                            BitmapFont_SetGlyphPixel fontData, glyphIdx, dstX, dstY, _TRUE
+                        END IF
+                    END IF
+                NEXT x
+            END IF
+        NEXT y
+
+        _MEMFREE memImg
+    END IF
+
+    _FONT 16
+    _DEST oldDest
+    _FREEIMAGE tempImg
+
+    fontData.lastError = BITMAPFONT_OK
+END SUB
+
+''' @brief Internal helper that clears unused trailing bits past glyphW in the last byte of each row.
+''' @param fontData Font instance to normalize.
+''' @param glyphIdx Glyph index (0 to 255).
+SUB __BitmapFont_MaskTrailingBits (fontData AS BitmapFont, glyphIdx AS LONG)
+    DIM remBits AS LONG: remBits = fontData.glyphW AND 7
+    IF remBits = 0 THEN EXIT SUB
+
+    DIM maskByte AS _UNSIGNED _BYTE: maskByte = _SHL(255~%%, 8 - remBits) AND 255~%%
+    DIM baseIdx AS LONG: baseIdx = glyphIdx * fontData.glyphBytes + 1
+    DIM rowBytes AS LONG: rowBytes = fontData.rowBytes
+    DIM AS LONG y, lastBytePos
+
+    FOR y = 0 TO fontData.glyphH - 1
+        lastBytePos = baseIdx + y * rowBytes + rowBytes - 1
+        ASC(fontData.glyphData, lastBytePos) = ASC(fontData.glyphData, lastBytePos) AND maskByte
+    NEXT y
+END SUB
+
+''' @brief Internal helper marking a glyph cell dirty for lazy software atlas updates.
+''' @param fontData Font instance whose glyph changed.
+''' @param glyphIdx Modified glyph index (0 to 255).
+SUB __BitmapFont_MarkGlyphDirty (fontData AS BitmapFont, glyphIdx AS LONG)
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT SUB
+    IF fontData.swAtlas >= _INVALID_IMAGE THEN EXIT SUB
+    IF fontData.swDirty THEN EXIT SUB
+
+    DIM memImg AS _MEM: memImg = _MEMIMAGE(fontData.swAtlas)
+    IF memImg.SIZE > 0 THEN
+        DIM atlasW AS LONG: atlasW = fontData.atlasCols * fontData.glyphW
+        __BitmapFont_BlitGlyphToMem fontData, glyphIdx, memImg, atlasW, (glyphIdx MOD fontData.atlasCols) * fontData.glyphW, (glyphIdx \ fontData.atlasCols) * fontData.glyphH, fontData.atlasFgColor, fontData.atlasBgColor
+        _MEMFREE memImg
+    ELSE
+        fontData.swDirty = _TRUE
+    END IF
+END SUB
+
+''' @brief Internal helper verifying that a destination file path's parent directory exists (when specified).
+''' @param fileName File path to check.
+''' @return _TRUE if the path has no directory prefix or its parent directory exists.
+FUNCTION __BitmapFont_ParentDirExists (fileName AS STRING) AS _BYTE
+    DIM slashPos AS LONG: slashPos = _INSTRREV(fileName, "/")
+    DIM backPos AS LONG: backPos = _INSTRREV(fileName, "\")
+    DIM sepPos AS LONG: sepPos = slashPos
+    IF backPos > sepPos THEN sepPos = backPos
+
+    IF sepPos <= 1 THEN
+        __BitmapFont_ParentDirExists = _TRUE
+        EXIT FUNCTION
+    END IF
+
+    __BitmapFont_ParentDirExists = _DIREXISTS(LEFT$(fileName, sepPos - 1))
+END FUNCTION
+
+''' @brief Probes the supported pixel height range for a _LOADFONT-compatible font file.
+''' @param fileName Path to the font file.
+''' @param fontIndex Collection index (0 for single fonts).
+''' @param outMinSize Receives the minimum supported pixel height.
+''' @param outMaxSize Receives the maximum supported pixel height.
+''' @return _TRUE if a valid size range was found, otherwise _FALSE.
+''' @note Scalable formats (.ttf, .ttc, .otf, .otc) return BITMAPFONT_SCALABLE_SIZE_MIN..MAX without probing.
+FUNCTION BitmapFont_ProbeFontSizes (fileName AS STRING, fontIndex AS LONG, outMinSize AS LONG, outMaxSize AS LONG) AS _BYTE
+    outMinSize = 0
+    outMaxSize = 0
+
+    IF LEN(fileName) = 0 _ORELSE NOT _FILEEXISTS(fileName) THEN EXIT FUNCTION
+
+    IF __BitmapFont_IsScalableExt(__BitmapFont_GetLowerExt(fileName)) THEN
+        outMinSize = BITMAPFONT_SCALABLE_SIZE_MIN
+        outMaxSize = BITMAPFONT_SCALABLE_SIZE_MAX
+        BitmapFont_ProbeFontSizes = _TRUE
+        EXIT FUNCTION
+    END IF
+
+    DIM AS LONG probeSize, minSize, maxSize, fontHandle
+    minSize = BITMAPFONT_PROBE_SIZE_MAX + 1
+    maxSize = 0
+
+    FOR probeSize = BITMAPFONT_PROBE_SIZE_MIN TO BITMAPFONT_PROBE_SIZE_MAX
+        fontHandle = _LOADFONT(fileName, probeSize, "MONOSPACE, DONTBLEND", fontIndex)
+        IF fontHandle > 0 THEN
+            IF probeSize < minSize THEN minSize = probeSize
+            IF probeSize > maxSize THEN maxSize = probeSize
+            _FREEFONT fontHandle
+        END IF
+    NEXT probeSize
+
+    IF minSize <= maxSize THEN
+        outMinSize = minSize
+        outMaxSize = maxSize
+        BitmapFont_ProbeFontSizes = _TRUE
+    END IF
+END FUNCTION
+
+''' @brief Loads a font from disk by auto-dispatching between _LOADFONT, bitmap atlas image, and raw VGA ROM dump.
+''' @param fontData Font instance to populate.
+''' @param fileName Path to the font file.
+''' @param requestedHeight Desired pixel height for _LOADFONT sources (0 = auto-probe or default 16).
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_Load (fontData AS BitmapFont, fileName AS STRING, requestedHeight AS LONG) AS _BYTE
+    IF LEN(fileName) = 0 THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    IF NOT _FILEEXISTS(fileName) THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_FILE_NOT_FOUND
+        EXIT FUNCTION
+    END IF
+
+    DIM ext AS STRING: ext = __BitmapFont_GetLowerExt(fileName)
+    DIM lfOpts AS BitmapFont_LoadFontOptions
+    lfOpts.requestedHeight = requestedHeight
+    lfOpts.fontIndex = 0
+    lfOpts.threshold = BITMAPFONT_DEFAULT_THRESHOLD
+    lfOpts.clipToAscender = _FALSE
+
+    DIM atOpts AS BitmapFont_AtlasOptions
+    atOpts.bgMode = BITMAPFONT_BG_AUTO
+    atOpts.threshold = BITMAPFONT_DEFAULT_THRESHOLD
+
+    SELECT CASE ext
+        CASE ".png", ".bmp", ".gif", ".qoi", ".tga", ".webp", ".jpg", ".jpeg", ".pcx", ".psd", ".ico", ".hdr"
+            BitmapFont_Load = BitmapFont_ImportAtlas(fontData, fileName, atOpts)
+            EXIT FUNCTION
+
+        CASE ".256"
+            BitmapFont_Load = BitmapFont_LoadRaw(fontData, fileName)
+            EXIT FUNCTION
+
+        CASE ".f16", ".f14", ".f08", ".f07", ".f06", ".raw"
+            IF BitmapFont_LoadRaw(fontData, fileName) THEN
+                BitmapFont_Load = _TRUE
+                EXIT FUNCTION
+            END IF
+            BitmapFont_Load = BitmapFont_ImportLoadFont(fontData, fileName, lfOpts)
+            EXIT FUNCTION
+
+        CASE ".psf", ".psfu", ".bdf", ".pcf", ".ttf", ".ttc", ".otf", ".otc", ".fon"
+            BitmapFont_Load = BitmapFont_ImportLoadFont(fontData, fileName, lfOpts)
+            EXIT FUNCTION
+
+        CASE ".fnt"
+            IF BitmapFont_ImportLoadFont(fontData, fileName, lfOpts) THEN
+                BitmapFont_Load = _TRUE
+                EXIT FUNCTION
+            END IF
+            BitmapFont_Load = BitmapFont_LoadRaw(fontData, fileName)
+            EXIT FUNCTION
+    END SELECT
+
+    IF BitmapFont_ImportLoadFont(fontData, fileName, lfOpts) THEN
+        BitmapFont_Load = _TRUE
+        EXIT FUNCTION
+    END IF
+
+    IF BitmapFont_ImportAtlas(fontData, fileName, atOpts) THEN
+        BitmapFont_Load = _TRUE
+        EXIT FUNCTION
+    END IF
+
+    BitmapFont_Load = BitmapFont_LoadRaw(fontData, fileName)
+END FUNCTION
+
+''' @brief Imports 256 glyphs (codepoints 0..255) through QB64-PE's _LOADFONT loader.
+''' @param fontData Font instance to populate.
+''' @param fileName Path to the font file.
+''' @param options Import options (requestedHeight, fontIndex, threshold, clipToAscender).
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_ImportLoadFont (fontData AS BitmapFont, fileName AS STRING, options AS BitmapFont_LoadFontOptions) AS _BYTE
+    IF LEN(fileName) = 0 THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    IF NOT _FILEEXISTS(fileName) THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_FILE_NOT_FOUND
+        EXIT FUNCTION
+    END IF
+
+    DIM loadH AS LONG: loadH = options.requestedHeight
+    IF loadH <= 0 THEN
+        IF __BitmapFont_IsScalableExt(__BitmapFont_GetLowerExt(fileName)) THEN
+            loadH = 16
+        ELSE
+            DIM AS LONG minS, maxS
+            IF NOT BitmapFont_ProbeFontSizes(fileName, options.fontIndex, minS, maxS) THEN
+                BitmapFont_Free fontData
+                fontData.lastError = BITMAPFONT_ERR_LOADFONT_FAILED
+                EXIT FUNCTION
+            END IF
+            loadH = minS
+        END IF
+    END IF
+
+    DIM fontHandle AS LONG: fontHandle = _LOADFONT(fileName, loadH, "MONOSPACE, DONTBLEND", options.fontIndex)
+    IF fontHandle <= 0 THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_LOADFONT_FAILED
+        EXIT FUNCTION
+    END IF
+
+    DIM fw AS LONG: fw = _FONTWIDTH(fontHandle)
+    IF fw < 1 THEN fw = _PRINTWIDTH("W", fontHandle)
+    IF fw < 1 THEN fw = 8
+
+    DIM fh AS LONG: fh = _FONTHEIGHT(fontHandle)
+    DIM ufh AS LONG: ufh = _UFONTHEIGHT(fontHandle)
+    DIM glyphH AS LONG: glyphH = fh
+    IF NOT options.clipToAscender _ANDALSO ufh > glyphH THEN glyphH = ufh
+    IF glyphH < 1 THEN glyphH = loadH
+
+    DIM sheetW AS LONG: sheetW = 16 * fw
+    DIM sheetH AS LONG: sheetH = 16 * glyphH
+    DIM sheetImg AS LONG: sheetImg = _NEWIMAGE(sheetW, sheetH, 32)
+    IF sheetImg >= _INVALID_IMAGE THEN
+        _FREEFONT fontHandle
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_IMAGE_ALLOC
+        EXIT FUNCTION
+    END IF
+
+    DIM oldDest AS LONG: oldDest = _DEST
+    _DEST sheetImg
+    _DONTBLEND
+    LINE (0, 0)-(sheetW - 1, sheetH - 1), __BITMAPFONT_OPAQUE_BLACK, BF
+    _FONT fontHandle
+    COLOR __BITMAPFONT_MAX_COLOR, __BITMAPFONT_OPAQUE_BLACK
+    _PRINTMODE _FILLBACKGROUND
+
+    DIM AS LONG glyphIdx, cx, cy
+    FOR glyphIdx = 0 TO BITMAPFONT_GLYPH_COUNT - 1
+        cx = (glyphIdx AND 15) * fw
+        cy = (glyphIdx \ 16) * glyphH
+        _PRINTSTRING (cx, cy), CHR$(glyphIdx)
+    NEXT glyphIdx
+
+    _FONT 16
+    _DEST oldDest
+    _FREEFONT fontHandle
+
+    IF NOT BitmapFont_Create(fontData, fw, glyphH) THEN
+        _FREEIMAGE sheetImg
+        EXIT FUNCTION
+    END IF
+
+    DIM threshVal AS LONG: threshVal = options.threshold
+    IF threshVal = 0 THEN threshVal = BITMAPFONT_DEFAULT_THRESHOLD
+
+    DIM memImg AS _MEM: memImg = _MEMIMAGE(sheetImg)
+    IF memImg.SIZE > 0 THEN
+        DIM AS LONG x, y
+        DIM pxColor AS _UNSIGNED LONG
+        DIM rowOffset AS _OFFSET
+
+        FOR glyphIdx = 0 TO BITMAPFONT_GLYPH_COUNT - 1
+            cx = (glyphIdx AND 15) * fw
+            cy = (glyphIdx \ 16) * glyphH
+            FOR y = 0 TO glyphH - 1
+                rowOffset = memImg.OFFSET + (CLNG(cy + y) * sheetW + cx) * 4
+                FOR x = 0 TO fw - 1
+                    _MEMGET memImg, rowOffset + (x * 4), pxColor
+                    IF _RED32(pxColor) >= threshVal THEN
+                        BitmapFont_SetGlyphPixel fontData, glyphIdx, x, y, _TRUE
+                    END IF
+                NEXT x
+            NEXT y
+        NEXT glyphIdx
+
+        _MEMFREE memImg
+    END IF
+
+    _FREEIMAGE sheetImg
+
+    fontData.meta.sourceFormat = BITMAPFONT_SRC_LOADFONT
+    fontData.meta.sourcePath = fileName
+    fontData.meta.originalWidth = fw
+    fontData.meta.originalHeight = glyphH
+    fontData.meta.originalCellCount = BITMAPFONT_GLYPH_COUNT
+    fontData.meta.detectedCols = 16
+    fontData.meta.detectedRows = 16
+    fontData.meta.detectedBgColor = __BITMAPFONT_OPAQUE_BLACK
+    fontData.lastError = BITMAPFONT_OK
+    fontData.swDirty = _TRUE
+
+    BitmapFont_ImportLoadFont = _TRUE
+END FUNCTION
+
+''' @brief Loads a bitmap font atlas image file from disk and extracts up to 256 monochrome glyphs.
+''' @param fontData Font instance to populate.
+''' @param fileName Path to the atlas image file.
+''' @param options Grid, offset, padding, background detection, threshold, and polarity options.
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_ImportAtlas (fontData AS BitmapFont, fileName AS STRING, options AS BitmapFont_AtlasOptions) AS _BYTE
+    IF LEN(fileName) = 0 THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    IF NOT _FILEEXISTS(fileName) THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_FILE_NOT_FOUND
+        EXIT FUNCTION
+    END IF
+
+    DIM imgHandle AS LONG: imgHandle = _LOADIMAGE(fileName, 32)
+    IF imgHandle >= _INVALID_IMAGE THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_UNSUPPORTED_FMT
+        EXIT FUNCTION
+    END IF
+
+    DIM ok AS _BYTE: ok = BitmapFont_ImportAtlasImage(fontData, imgHandle, options)
+    _FREEIMAGE imgHandle
+
+    IF ok THEN
+        fontData.meta.sourcePath = fileName
+    END IF
+
+    BitmapFont_ImportAtlas = ok
+END FUNCTION
+
+''' @brief Extracts up to 256 monochrome glyphs from an existing QB64-PE image handle without freeing it.
+''' @param fontData Font instance to populate.
+''' @param imgHandle Source image handle (never freed or modified by this function).
+''' @param options Grid, offset, padding, background detection, threshold, and polarity options.
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_ImportAtlasImage (fontData AS BitmapFont, imgHandle AS LONG, options AS BitmapFont_AtlasOptions) AS _BYTE
+    IF imgHandle >= _INVALID_IMAGE THEN
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    DIM workImg AS LONG: workImg = imgHandle
+    DIM ownsWorkImg AS _BYTE: ownsWorkImg = _FALSE
+    IF _PIXELSIZE(imgHandle) <> 4 THEN
+        workImg = _COPYIMAGE(imgHandle, 32)
+        IF workImg >= _INVALID_IMAGE THEN
+            BitmapFont_Free fontData
+            fontData.lastError = BITMAPFONT_ERR_IMAGE_ALLOC
+            EXIT FUNCTION
+        END IF
+        ownsWorkImg = _TRUE
+    END IF
+
+    DIM imgW AS LONG: imgW = _WIDTH(workImg)
+    DIM imgH AS LONG: imgH = _HEIGHT(workImg)
+    IF imgW < 1 _ORELSE imgH < 1 _ORELSE options.cellOffsetX < 0 _ORELSE options.cellOffsetY < 0 _ORELSE options.cellPadX < 0 _ORELSE options.cellPadY < 0 THEN
+        IF ownsWorkImg THEN _FREEIMAGE workImg
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    DIM cols AS LONG: cols = options.gridCols
+    DIM rows AS LONG: rows = options.gridRows
+    IF cols = 0 _ANDALSO rows = 0 THEN
+        DIM availW AS LONG: availW = imgW - options.cellOffsetX
+        DIM availH AS LONG: availH = imgH - options.cellOffsetY
+        DIM div32x8 AS _BYTE: div32x8 = (availW >= 32 _ANDALSO availH >= 8 _ANDALSO (availW MOD 32) = 0 _ANDALSO (availH MOD 8) = 0)
+        DIM div16x16 AS _BYTE: div16x16 = (availW >= 16 _ANDALSO availH >= 16 _ANDALSO (availW MOD 16) = 0 _ANDALSO (availH MOD 16) = 0)
+
+        IF div32x8 _ANDALSO div16x16 THEN
+            ' Prefer 32x8 when 16x16 would yield wider-than-tall cells (e.g. 256x128 fntcol16, 288x112 mdacp437)
+            IF (availW \ 16) > (availH \ 16) THEN
+                cols = 32: rows = 8
+            ELSE
+                cols = 16: rows = 16
+            END IF
+        ELSEIF div32x8 THEN
+            cols = 32: rows = 8
+        ELSEIF div16x16 THEN
+            cols = 16: rows = 16
+        ELSE
+            IF ownsWorkImg THEN _FREEIMAGE workImg
+            BitmapFont_Free fontData
+            fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+            EXIT FUNCTION
+        END IF
+    ELSEIF cols = 0 _ANDALSO rows > 0 THEN
+        IF (BITMAPFONT_GLYPH_COUNT MOD rows) <> 0 THEN
+            IF ownsWorkImg THEN _FREEIMAGE workImg
+            BitmapFont_Free fontData
+            fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+            EXIT FUNCTION
+        END IF
+        cols = BITMAPFONT_GLYPH_COUNT \ rows
+    ELSEIF rows = 0 _ANDALSO cols > 0 THEN
+        IF (BITMAPFONT_GLYPH_COUNT MOD cols) <> 0 THEN
+            IF ownsWorkImg THEN _FREEIMAGE workImg
+            BitmapFont_Free fontData
+            fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+            EXIT FUNCTION
+        END IF
+        rows = BITMAPFONT_GLYPH_COUNT \ cols
+    END IF
+
+    IF cols < 1 _ORELSE rows < 1 THEN
+        IF ownsWorkImg THEN _FREEIMAGE workImg
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    DIM usableW AS LONG: usableW = imgW - options.cellOffsetX - (cols - 1) * options.cellPadX
+    DIM usableH AS LONG: usableH = imgH - options.cellOffsetY - (rows - 1) * options.cellPadY
+    IF usableW < cols _ORELSE usableH < rows _ORELSE (usableW MOD cols) <> 0 _ORELSE (usableH MOD rows) <> 0 THEN
+        IF ownsWorkImg THEN _FREEIMAGE workImg
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    DIM cellW AS LONG: cellW = usableW \ cols
+    DIM cellH AS LONG: cellH = usableH \ rows
+    DIM totalCells AS LONG: totalCells = cols * rows
+    IF options.firstGlyph < 0 _ORELSE options.firstGlyph >= totalCells THEN
+        IF ownsWorkImg THEN _FREEIMAGE workImg
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    DIM memImg AS _MEM: memImg = _MEMIMAGE(workImg)
+    IF memImg.SIZE <= 0 THEN
+        IF ownsWorkImg THEN _FREEIMAGE workImg
+        BitmapFont_Free fontData
+        fontData.lastError = BITMAPFONT_ERR_IMAGE_ALLOC
+        EXIT FUNCTION
+    END IF
+
+    DIM effectiveBgMode AS _UNSIGNED _BYTE: effectiveBgMode = options.bgMode
+    DIM bgCol AS _UNSIGNED LONG: bgCol = options.bgColor
+    IF effectiveBgMode = BITMAPFONT_BG_AUTO THEN
+        IF __BitmapFont_HasTransparency(memImg, imgW, imgH) THEN
+            effectiveBgMode = BITMAPFONT_BG_ALPHA
+            bgCol = __BITMAPFONT_TRANSPARENT
+        ELSE
+            effectiveBgMode = BITMAPFONT_BG_CUSTOM
+            bgCol = __BitmapFont_DetectBorderBg(memImg, imgW, imgH)
+        END IF
+    ELSEIF effectiveBgMode = BITMAPFONT_BG_TOP_LEFT THEN
+        _MEMGET memImg, memImg.OFFSET, bgCol
+        bgCol = bgCol OR __BITMAPFONT_OPAQUE_BLACK
+        effectiveBgMode = BITMAPFONT_BG_CUSTOM
+    ELSEIF effectiveBgMode = BITMAPFONT_BG_BOTTOM_RIGHT THEN
+        _MEMGET memImg, memImg.OFFSET + (CLNG(imgH - 1) * imgW + (imgW - 1)) * 4, bgCol
+        bgCol = bgCol OR __BITMAPFONT_OPAQUE_BLACK
+        effectiveBgMode = BITMAPFONT_BG_CUSTOM
+    END IF
+
+    IF NOT BitmapFont_Create(fontData, cellW, cellH) THEN
+        _MEMFREE memImg
+        IF ownsWorkImg THEN _FREEIMAGE workImg
+        EXIT FUNCTION
+    END IF
+
+    DIM threshVal AS LONG: threshVal = options.threshold
+    IF threshVal = 0 THEN threshVal = BITMAPFONT_DEFAULT_THRESHOLD
+
+    DIM availableCells AS LONG: availableCells = totalCells - options.firstGlyph
+    DIM extractCount AS LONG: extractCount = availableCells
+    IF extractCount > BITMAPFONT_GLYPH_COUNT THEN
+        extractCount = BITMAPFONT_GLYPH_COUNT
+        fontData.meta.wasTruncated = _TRUE
+    ELSEIF availableCells < BITMAPFONT_GLYPH_COUNT THEN
+        fontData.meta.wasPadded = _TRUE
+    END IF
+
+    DIM AS LONG bgR, bgG, bgB
+    bgR = _RED32(bgCol)
+    bgG = _GREEN32(bgCol)
+    bgB = _BLUE32(bgCol)
+
+    DIM AS LONG outIdx, cellIdx, srcCol, srcRow, cellX, cellY, x, y, dr, dg, db, maxDiff
+    DIM pxColor AS _UNSIGNED LONG
+    DIM isFg AS _BYTE
+    DIM rowOffset AS _OFFSET
+
+    FOR outIdx = 0 TO extractCount - 1
+        cellIdx = options.firstGlyph + outIdx
+        srcCol = cellIdx MOD cols
+        srcRow = cellIdx \ cols
+        cellX = options.cellOffsetX + srcCol * (cellW + options.cellPadX)
+        cellY = options.cellOffsetY + srcRow * (cellH + options.cellPadY)
+
+        FOR y = 0 TO cellH - 1
+            rowOffset = memImg.OFFSET + (CLNG(cellY + y) * imgW + cellX) * 4
+            FOR x = 0 TO cellW - 1
+                _MEMGET memImg, rowOffset + (x * 4), pxColor
+                IF effectiveBgMode = BITMAPFONT_BG_ALPHA THEN
+                    isFg = (_ALPHA32(pxColor) >= threshVal)
+                ELSE
+                    dr = ABS(_RED32(pxColor) - bgR)
+                    dg = ABS(_GREEN32(pxColor) - bgG)
+                    db = ABS(_BLUE32(pxColor) - bgB)
+                    maxDiff = dr
+                    IF dg > maxDiff THEN maxDiff = dg
+                    IF db > maxDiff THEN maxDiff = db
+                    isFg = (maxDiff >= threshVal)
+                END IF
+
+                IF options.invertPolarity THEN isFg = NOT isFg
+                IF isFg THEN BitmapFont_SetGlyphPixel fontData, outIdx, x, y, _TRUE
+            NEXT x
+        NEXT y
+    NEXT outIdx
+
+    _MEMFREE memImg
+    IF ownsWorkImg THEN _FREEIMAGE workImg
+
+    fontData.meta.sourceFormat = BITMAPFONT_SRC_ATLAS
+    fontData.meta.originalWidth = imgW
+    fontData.meta.originalHeight = imgH
+    fontData.meta.originalCellCount = totalCells
+    fontData.meta.detectedCols = cols
+    fontData.meta.detectedRows = rows
+    fontData.meta.detectedBgColor = bgCol
+    fontData.lastError = BITMAPFONT_OK
+    fontData.swDirty = _TRUE
+
+    BitmapFont_ImportAtlasImage = _TRUE
+END FUNCTION
+
+''' @brief Exports all 256 glyphs as a lossless bitmap atlas image using _SAVEIMAGE.
+''' @param fontData Source font instance.
+''' @param fileName Destination image path (extension must match imageFormat when provided).
+''' @param imageFormat Format name: PNG (default when empty), BMP, GIF, QOI, TGA, or WEBP.
+''' @param cols Number of columns per row (must divide 256 evenly: 1, 2, 4, 8, 16, 32, 64, 128, or 256).
+''' @param fgColor Foreground ARGB color.
+''' @param bgColor Background ARGB color.
+''' @param scale Integer pixel scale factor (>= 1).
+''' @param overwrite _TRUE to overwrite an existing file, _FALSE to fail with BITMAPFONT_ERR_FILE_EXISTS.
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_SaveAtlasImage (fontData AS BitmapFont, fileName AS STRING, imageFormat AS STRING, cols AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, scale AS LONG, overwrite AS _BYTE) AS _BYTE
+    IF NOT fontData.isValid _ORELSE LEN(fileName) = 0 _ORELSE scale < 1 THEN
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    IF cols < 1 _ORELSE cols > BITMAPFONT_GLYPH_COUNT _ORELSE (BITMAPFONT_GLYPH_COUNT MOD cols) <> 0 THEN
+        fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    DIM fmt AS STRING: fmt = UCASE$(_TRIM$(imageFormat))
+    IF LEN(fmt) = 0 THEN fmt = "PNG"
+    IF NOT __BitmapFont_IsLosslessFormat(fmt) THEN
+        fontData.lastError = BITMAPFONT_ERR_LOSSY_FORMAT
+        EXIT FUNCTION
+    END IF
+
+    ' _SAVEIMAGE lets fileName's extension override requirements$; verify strictly
+    DIM ext AS STRING: ext = __BitmapFont_GetLowerExt(fileName)
+    IF LEN(ext) > 1 THEN
+        DIM extUpper AS STRING: extUpper = UCASE$(MID$(ext, 2))
+        IF NOT __BitmapFont_IsLosslessFormat(extUpper) THEN
+            fontData.lastError = BITMAPFONT_ERR_LOSSY_FORMAT
+            EXIT FUNCTION
+        END IF
+        IF extUpper <> fmt THEN
+            fontData.lastError = BITMAPFONT_ERR_EXT_MISMATCH
+            EXIT FUNCTION
+        END IF
+    END IF
+
+    IF NOT overwrite _ANDALSO _FILEEXISTS(fileName) THEN
+        fontData.lastError = BITMAPFONT_ERR_FILE_EXISTS
+        EXIT FUNCTION
+    END IF
+
+    IF NOT __BitmapFont_ParentDirExists(fileName) THEN
+        fontData.lastError = BITMAPFONT_ERR_IO
+        EXIT FUNCTION
+    END IF
+
+    DIM rows AS LONG: rows = BITMAPFONT_GLYPH_COUNT \ cols
+    DIM cellW AS LONG: cellW = fontData.glyphW * scale
+    DIM cellH AS LONG: cellH = fontData.glyphH * scale
+    DIM outW AS LONG: outW = cols * cellW
+    DIM outH AS LONG: outH = rows * cellH
+
+    DIM exportImg AS LONG: exportImg = _NEWIMAGE(outW, outH, 32)
+    IF exportImg >= _INVALID_IMAGE THEN
+        fontData.lastError = BITMAPFONT_ERR_IMAGE_ALLOC
+        EXIT FUNCTION
+    END IF
+
+    DIM memImg AS _MEM: memImg = _MEMIMAGE(exportImg)
+    IF memImg.SIZE > 0 THEN
+        _MEMFILL memImg, memImg.OFFSET, memImg.SIZE, bgColor
+        _MEMFREE memImg
+    END IF
+
+    DIM glyphIdx AS LONG
+    FOR glyphIdx = 0 TO BITMAPFONT_GLYPH_COUNT - 1
+        BitmapFont_DrawGlyphScaled fontData, glyphIdx, (glyphIdx MOD cols) * cellW, (glyphIdx \ cols) * cellH, scale, exportImg, fgColor, bgColor, _FALSE
+    NEXT glyphIdx
+
+    _SAVEIMAGE fileName, exportImg, fmt
+    _FREEIMAGE exportImg
+
+    IF NOT _FILEEXISTS(fileName) THEN
+        fontData.lastError = BITMAPFONT_ERR_IO
+        EXIT FUNCTION
+    END IF
+
+    fontData.lastError = BITMAPFONT_OK
+    BitmapFont_SaveAtlasImage = _TRUE
+END FUNCTION
+
+''' @brief Sets the column layout used for the lazy software atlas (must divide 256 evenly).
+''' @param fontData Font instance to configure.
+''' @param cols Number of columns per row (1, 2, 4, 8, 16, 32, 64, 128, or 256).
+SUB BitmapFont_SetAtlasLayout (fontData AS BitmapFont, cols AS LONG)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF cols < 1 _ORELSE cols > BITMAPFONT_GLYPH_COUNT _ORELSE (BITMAPFONT_GLYPH_COUNT MOD cols) <> 0 THEN
+        fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT SUB
+    END IF
+
+    IF fontData.atlasCols <> cols THEN
+        fontData.atlasCols = cols
+        fontData.atlasRows = BITMAPFONT_GLYPH_COUNT \ cols
+        BitmapFont_ReleaseSoftwareAtlas fontData
+    END IF
+END SUB
+
+''' @brief Sets foreground and background ARGB colors used when building the lazy software atlas.
+''' @param fontData Font instance to configure.
+''' @param fgColor Foreground ARGB color.
+''' @param bgColor Background ARGB color.
+SUB BitmapFont_SetAtlasColors (fontData AS BitmapFont, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF fontData.atlasFgColor <> fgColor _ORELSE fontData.atlasBgColor <> bgColor THEN
+        fontData.atlasFgColor = fgColor
+        fontData.atlasBgColor = bgColor
+        fontData.swDirty = _TRUE
+    END IF
+END SUB
+
+''' @brief Allocates or updates the lazy 32-bpp software atlas image so it matches canonical glyphData.
+''' @param fontData Font instance.
+''' @return _TRUE if the software atlas is valid and up to date, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_EnsureSoftwareAtlas (fontData AS BitmapFont) AS _BYTE
+    IF NOT fontData.isValid THEN
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    IF fontData.atlasCols < 1 _ORELSE (BITMAPFONT_GLYPH_COUNT MOD fontData.atlasCols) <> 0 THEN
+        fontData.atlasCols = BITMAPFONT_ATLAS_COLS_DEFAULT
+        fontData.atlasRows = BITMAPFONT_GLYPH_COUNT \ fontData.atlasCols
+    END IF
+
+    DIM atlasW AS LONG: atlasW = fontData.atlasCols * fontData.glyphW
+    DIM atlasH AS LONG: atlasH = fontData.atlasRows * fontData.glyphH
+
+    IF fontData.swAtlas < _INVALID_IMAGE THEN
+        IF _WIDTH(fontData.swAtlas) <> atlasW _ORELSE _HEIGHT(fontData.swAtlas) <> atlasH THEN
+            _FREEIMAGE fontData.swAtlas
+            fontData.swAtlas = 0
+            fontData.swDirty = _TRUE
+        END IF
+    END IF
+
+    IF fontData.swAtlas >= _INVALID_IMAGE THEN
+        fontData.swAtlas = _NEWIMAGE(atlasW, atlasH, 32)
+        IF fontData.swAtlas >= _INVALID_IMAGE THEN
+            fontData.swAtlas = 0
+            fontData.lastError = BITMAPFONT_ERR_IMAGE_ALLOC
+            EXIT FUNCTION
+        END IF
+        fontData.swDirty = _TRUE
+    END IF
+
+    IF fontData.swDirty THEN
+        DIM memImg AS _MEM: memImg = _MEMIMAGE(fontData.swAtlas)
+        IF memImg.SIZE <= 0 THEN
+            fontData.lastError = BITMAPFONT_ERR_IMAGE_ALLOC
+            EXIT FUNCTION
+        END IF
+
+        DIM glyphIdx AS LONG
+        FOR glyphIdx = 0 TO BITMAPFONT_GLYPH_COUNT - 1
+            __BitmapFont_BlitGlyphToMem fontData, glyphIdx, memImg, atlasW, (glyphIdx MOD fontData.atlasCols) * fontData.glyphW, (glyphIdx \ fontData.atlasCols) * fontData.glyphH, fontData.atlasFgColor, fontData.atlasBgColor
+        NEXT glyphIdx
+
+        _MEMFREE memImg
+        fontData.swDirty = _FALSE
+    END IF
+
+    fontData.lastError = BITMAPFONT_OK
+    BitmapFont_EnsureSoftwareAtlas = _TRUE
+END FUNCTION
+
+''' @brief Returns a borrowed handle to the font's 32-bpp software atlas image (ensuring it is built).
+''' @param fontData Font instance.
+''' @return Borrowed image handle (< -1) on success, or 0 on failure. Do not pass this handle to _FREEIMAGE.
+FUNCTION BitmapFont_GetSoftwareAtlas (fontData AS BitmapFont) AS LONG
+    IF BitmapFont_EnsureSoftwareAtlas(fontData) THEN
+        BitmapFont_GetSoftwareAtlas = fontData.swAtlas
+    END IF
+END FUNCTION
+
+''' @brief Releases the font's software atlas image while keeping canonical glyphData intact.
+''' @param fontData Font instance.
+SUB BitmapFont_ReleaseSoftwareAtlas (fontData AS BitmapFont)
+    IF fontData.swAtlas < _INVALID_IMAGE THEN
+        _FREEIMAGE fontData.swAtlas
+    END IF
+    fontData.swAtlas = 0
+    fontData.swDirty = _TRUE
+END SUB
+
+''' @brief Renders a single glyph at native 1:1 dimensions onto destImg.
+''' @param fontData Font instance.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @param x Left destination pixel coordinate.
+''' @param y Top destination pixel coordinate.
+''' @param destImg Destination image handle (0 for main screen, or < -1 for offscreen image).
+''' @param fgColor Foreground ARGB color.
+''' @param bgColor Background ARGB color (alpha 0 leaves background transparent).
+SUB BitmapFont_DrawGlyph (fontData AS BitmapFont, glyphIdx AS LONG, x AS LONG, y AS LONG, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG)
+    BitmapFont_DrawGlyphEx fontData, glyphIdx, x, y, fontData.glyphW, fontData.glyphH, destImg, fgColor, bgColor, _FALSE
+END SUB
+
+''' @brief Renders a single glyph uniformly scaled by scale onto destImg.
+''' @param fontData Font instance.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @param x Left destination pixel coordinate.
+''' @param y Top destination pixel coordinate.
+''' @param scale Uniform scaling factor (> 0).
+''' @param destImg Destination image handle (0 or < -1).
+''' @param fgColor Foreground ARGB color.
+''' @param bgColor Background ARGB color.
+''' @param smooth _TRUE to apply bilinear filtering (_SMOOTH), _FALSE for crisp nearest-neighbor.
+SUB BitmapFont_DrawGlyphScaled (fontData AS BitmapFont, glyphIdx AS LONG, x AS LONG, y AS LONG, scale AS SINGLE, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, smooth AS _BYTE)
+    IF scale <= 0! THEN EXIT SUB
+    BitmapFont_DrawGlyphEx fontData, glyphIdx, x, y, fontData.glyphW * scale, fontData.glyphH * scale, destImg, fgColor, bgColor, smooth
+END SUB
+
+''' @brief Renders a single glyph scaled proportionally to match targetH pixels tall onto destImg.
+''' @param fontData Font instance.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @param x Left destination pixel coordinate.
+''' @param y Top destination pixel coordinate.
+''' @param targetH Desired glyph height in pixels (> 0).
+''' @param destImg Destination image handle (0 or < -1).
+''' @param fgColor Foreground ARGB color.
+''' @param bgColor Background ARGB color.
+''' @param smooth _TRUE to apply bilinear filtering (_SMOOTH), _FALSE for crisp nearest-neighbor.
+SUB BitmapFont_DrawGlyphAtHeight (fontData AS BitmapFont, glyphIdx AS LONG, x AS LONG, y AS LONG, targetH AS LONG, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, smooth AS _BYTE)
+    IF NOT fontData.isValid _ORELSE targetH <= 0 THEN EXIT SUB
+    DIM scale AS SINGLE: scale = CSNG(targetH) / CSNG(fontData.glyphH)
+    BitmapFont_DrawGlyphEx fontData, glyphIdx, x, y, fontData.glyphW * scale, CSNG(targetH), destImg, fgColor, bgColor, smooth
+END SUB
+
+''' @brief Renders a single glyph into an explicit floating-point destination rectangle (supports non-uniform scaling).
+''' @param fontData Font instance.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @param x Left destination coordinate.
+''' @param y Top destination coordinate.
+''' @param destW Destination width in pixels (> 0).
+''' @param destH Destination height in pixels (> 0).
+''' @param destImg Destination image handle (0 or < -1).
+''' @param fgColor Foreground ARGB color.
+''' @param bgColor Background ARGB color.
+''' @param smooth _TRUE to apply bilinear filtering (_SMOOTH), _FALSE for crisp nearest-neighbor.
+SUB BitmapFont_DrawGlyphEx (fontData AS BitmapFont, glyphIdx AS LONG, x AS SINGLE, y AS SINGLE, destW AS SINGLE, destH AS SINGLE, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, smooth AS _BYTE)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF glyphIdx < 0 _ORELSE glyphIdx >= BITMAPFONT_GLYPH_COUNT THEN EXIT SUB
+    IF destImg = _INVALID_IMAGE _ORELSE destW <= 0! _ORELSE destH <= 0! THEN EXIT SUB
+
+    DIM AS LONG x0, y0, x1, y1
+    x0 = INT(x)
+    y0 = INT(y)
+    x1 = INT(x + destW) - 1
+    y1 = INT(y + destH) - 1
+    IF x1 < x0 _ORELSE y1 < y0 THEN EXIT SUB
+
+    ' Fast 1:1 direct memory path for 32-bpp targets
+    IF NOT smooth _ANDALSO destW = fontData.glyphW _ANDALSO destH = fontData.glyphH _ANDALSO _PIXELSIZE(destImg) = 4 THEN
+        DIM destMem AS _MEM: destMem = _MEMIMAGE(destImg)
+        IF destMem.SIZE > 0 THEN
+            __BitmapFont_BlendGlyphToMem fontData, glyphIdx, destMem, _WIDTH(destImg), _HEIGHT(destImg), x0, y0, fgColor, bgColor
+            _MEMFREE destMem
+            EXIT SUB
+        END IF
+    END IF
+
+    ' Fast atlas path when colors match cached software atlas
+    IF fgColor = fontData.atlasFgColor _ANDALSO bgColor = fontData.atlasBgColor THEN
+        IF BitmapFont_EnsureSoftwareAtlas(fontData) THEN
+            DIM sx0 AS LONG: sx0 = (glyphIdx MOD fontData.atlasCols) * fontData.glyphW
+            DIM sy0 AS LONG: sy0 = (glyphIdx \ fontData.atlasCols) * fontData.glyphH
+            IF smooth THEN
+                _PUTIMAGE (x0, y0)-(x1, y1), fontData.swAtlas, destImg, (sx0, sy0)-(sx0 + fontData.glyphW - 1, sy0 + fontData.glyphH - 1), _SMOOTH
+            ELSE
+                _PUTIMAGE (x0, y0)-(x1, y1), fontData.swAtlas, destImg, (sx0, sy0)-(sx0 + fontData.glyphW - 1, sy0 + fontData.glyphH - 1)
+            END IF
+            EXIT SUB
+        END IF
+    END IF
+
+    DIM scratchImg AS LONG: scratchImg = _NEWIMAGE(fontData.glyphW, fontData.glyphH, 32)
+    IF scratchImg >= _INVALID_IMAGE THEN EXIT SUB
+
+    DIM scratchMem AS _MEM: scratchMem = _MEMIMAGE(scratchImg)
+    IF scratchMem.SIZE > 0 THEN
+        __BitmapFont_BlitGlyphToMem fontData, glyphIdx, scratchMem, fontData.glyphW, 0, 0, fgColor, bgColor
+        _MEMFREE scratchMem
+        IF smooth THEN
+            _PUTIMAGE (x0, y0)-(x1, y1), scratchImg, destImg, , _SMOOTH
+        ELSE
+            _PUTIMAGE (x0, y0)-(x1, y1), scratchImg, destImg
+        END IF
+    END IF
+
+    _FREEIMAGE scratchImg
+END SUB
+
+''' @brief Renders a string at native 1:1 dimensions onto destImg.
+''' @param fontData Font instance.
+''' @param text String to render (byte codes 0..255).
+''' @param x Left destination pixel coordinate.
+''' @param y Top destination pixel coordinate.
+''' @param destImg Destination image handle (0 or < -1).
+''' @param fgColor Foreground ARGB color.
+''' @param bgColor Background ARGB color.
+SUB BitmapFont_DrawString (fontData AS BitmapFont, text AS STRING, x AS LONG, y AS LONG, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG)
+    BitmapFont_DrawStringEx fontData, text, x, y, fontData.glyphW, fontData.glyphH, 0!, destImg, fgColor, bgColor, _FALSE
+END SUB
+
+''' @brief Renders a string uniformly scaled by scale with optional pixel spacing onto destImg.
+''' @param fontData Font instance.
+''' @param text String to render.
+''' @param x Left destination pixel coordinate.
+''' @param y Top destination pixel coordinate.
+''' @param scale Uniform scaling factor (> 0).
+''' @param letterGap Extra horizontal pixels between glyphs (can be 0).
+''' @param destImg Destination image handle (0 or < -1).
+''' @param fgColor Foreground ARGB color.
+''' @param bgColor Background ARGB color.
+''' @param smooth _TRUE to apply bilinear filtering (_SMOOTH), _FALSE for crisp nearest-neighbor.
+SUB BitmapFont_DrawStringScaled (fontData AS BitmapFont, text AS STRING, x AS LONG, y AS LONG, scale AS SINGLE, letterGap AS LONG, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, smooth AS _BYTE)
+    IF scale <= 0! THEN EXIT SUB
+    BitmapFont_DrawStringEx fontData, text, x, y, fontData.glyphW * scale, fontData.glyphH * scale, CSNG(letterGap), destImg, fgColor, bgColor, smooth
+END SUB
+
+''' @brief Renders a string scaled proportionally to targetH pixels tall onto destImg.
+''' @param fontData Font instance.
+''' @param text String to render.
+''' @param x Left destination pixel coordinate.
+''' @param y Top destination pixel coordinate.
+''' @param targetH Desired glyph height in pixels (> 0).
+''' @param letterGap Extra horizontal pixels between glyphs (can be 0).
+''' @param destImg Destination image handle (0 or < -1).
+''' @param fgColor Foreground ARGB color.
+''' @param bgColor Background ARGB color.
+''' @param smooth _TRUE to apply bilinear filtering (_SMOOTH), _FALSE for crisp nearest-neighbor.
+SUB BitmapFont_DrawStringAtHeight (fontData AS BitmapFont, text AS STRING, x AS LONG, y AS LONG, targetH AS LONG, letterGap AS LONG, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, smooth AS _BYTE)
+    IF NOT fontData.isValid _ORELSE targetH <= 0 THEN EXIT SUB
+    DIM scale AS SINGLE: scale = CSNG(targetH) / CSNG(fontData.glyphH)
+    BitmapFont_DrawStringEx fontData, text, x, y, fontData.glyphW * scale, CSNG(targetH), CSNG(letterGap), destImg, fgColor, bgColor, smooth
+END SUB
+
+''' @brief Renders a string with explicit per-glyph width/height and edge-aligned fractional spacing onto destImg.
+''' @param fontData Font instance.
+''' @param text String to render.
+''' @param x Left destination coordinate.
+''' @param y Top destination coordinate.
+''' @param destW Destination glyph width in pixels (> 0).
+''' @param destH Destination glyph height in pixels (> 0).
+''' @param letterGap Extra horizontal space between glyphs in pixels.
+''' @param destImg Destination image handle (0 or < -1).
+''' @param fgColor Foreground ARGB color.
+''' @param bgColor Background ARGB color.
+''' @param smooth _TRUE to apply bilinear filtering (_SMOOTH), _FALSE for crisp nearest-neighbor.
+SUB BitmapFont_DrawStringEx (fontData AS BitmapFont, text AS STRING, x AS SINGLE, y AS SINGLE, destW AS SINGLE, destH AS SINGLE, letterGap AS SINGLE, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, smooth AS _BYTE)
+    IF NOT fontData.isValid THEN EXIT SUB
+    IF destImg = _INVALID_IMAGE _ORELSE destW <= 0! _ORELSE destH <= 0! THEN EXIT SUB
+
+    DIM textLen AS LONG: textLen = LEN(text)
+    IF textLen = 0 THEN EXIT SUB
+
+    DIM AS LONG i, glyphIdx, x0, y0, x1, y1, sx0, sy0
+    DIM pitch AS SINGLE: pitch = destW + letterGap
+    y0 = INT(y)
+    y1 = INT(y + destH) - 1
+    IF y1 < y0 THEN EXIT SUB
+
+    ' Fast 1:1 direct memory path when no fractional advance or smoothing is requested
+    IF NOT smooth _ANDALSO destW = fontData.glyphW _ANDALSO destH = fontData.glyphH _ANDALSO letterGap = INT(letterGap) _ANDALSO _PIXELSIZE(destImg) = 4 THEN
+        DIM destMem AS _MEM: destMem = _MEMIMAGE(destImg)
+        IF destMem.SIZE > 0 THEN
+            DIM destWpx AS LONG: destWpx = _WIDTH(destImg)
+            DIM destHpx AS LONG: destHpx = _HEIGHT(destImg)
+            DIM stepX AS LONG: stepX = fontData.glyphW + INT(letterGap)
+            DIM baseX AS LONG: baseX = INT(x)
+
+            FOR i = 0 TO textLen - 1
+                glyphIdx = ASC(text, i + 1)
+                __BitmapFont_BlendGlyphToMem fontData, glyphIdx, destMem, destWpx, destHpx, baseX + i * stepX, y0, fgColor, bgColor
+            NEXT i
+
+            _MEMFREE destMem
+            EXIT SUB
+        END IF
+    END IF
+
+    ' Reuse cached atlas directly if colors match
+    IF fgColor = fontData.atlasFgColor _ANDALSO bgColor = fontData.atlasBgColor THEN
+        IF BitmapFont_EnsureSoftwareAtlas(fontData) THEN
+            FOR i = 0 TO textLen - 1
+                glyphIdx = ASC(text, i + 1)
+                x0 = INT(x + i * pitch)
+                x1 = INT(x + (i + 1) * pitch - letterGap) - 1
+                IF x1 >= x0 THEN
+                    sx0 = (glyphIdx MOD fontData.atlasCols) * fontData.glyphW
+                    sy0 = (glyphIdx \ fontData.atlasCols) * fontData.glyphH
+                    IF smooth THEN
+                        _PUTIMAGE (x0, y0)-(x1, y1), fontData.swAtlas, destImg, (sx0, sy0)-(sx0 + fontData.glyphW - 1, sy0 + fontData.glyphH - 1), _SMOOTH
+                    ELSE
+                        _PUTIMAGE (x0, y0)-(x1, y1), fontData.swAtlas, destImg, (sx0, sy0)-(sx0 + fontData.glyphW - 1, sy0 + fontData.glyphH - 1)
+                    END IF
+                END IF
+            NEXT i
+            EXIT SUB
+        END IF
+    END IF
+
+    ' Tinted scaled path reuses one single-glyph scratch image for the whole string
+    DIM scratchImg AS LONG: scratchImg = _NEWIMAGE(fontData.glyphW, fontData.glyphH, 32)
+    IF scratchImg >= _INVALID_IMAGE THEN EXIT SUB
+
+    DIM scratchMem AS _MEM: scratchMem = _MEMIMAGE(scratchImg)
+    IF scratchMem.SIZE > 0 THEN
+        FOR i = 0 TO textLen - 1
+            glyphIdx = ASC(text, i + 1)
+            x0 = INT(x + i * pitch)
+            x1 = INT(x + (i + 1) * pitch - letterGap) - 1
+            IF x1 >= x0 THEN
+                __BitmapFont_BlitGlyphToMem fontData, glyphIdx, scratchMem, fontData.glyphW, 0, 0, fgColor, bgColor
+                IF smooth THEN
+                    _PUTIMAGE (x0, y0)-(x1, y1), scratchImg, destImg, , _SMOOTH
+                ELSE
+                    _PUTIMAGE (x0, y0)-(x1, y1), scratchImg, destImg
+                END IF
+            END IF
+        NEXT i
+        _MEMFREE scratchMem
+    END IF
+
+    _FREEIMAGE scratchImg
+END SUB
+
+''' @brief Internal helper returning the lowercase file extension (including leading dot), or empty string if none.
+''' @param fileName File path to inspect.
+''' @return Lowercase extension string.
+FUNCTION __BitmapFont_GetLowerExt (fileName AS STRING) AS STRING
+    DIM dotPos AS LONG: dotPos = _INSTRREV(fileName, ".")
+    DIM slashPos AS LONG: slashPos = _INSTRREV(fileName, "/")
+    DIM backPos AS LONG: backPos = _INSTRREV(fileName, "\")
+    DIM sepPos AS LONG: sepPos = slashPos
+    IF backPos > sepPos THEN sepPos = backPos
+
+    IF dotPos > sepPos _ANDALSO dotPos > 0 THEN
+        __BitmapFont_GetLowerExt = LCASE$(MID$(fileName, dotPos))
+    END IF
+END FUNCTION
+
+''' @brief Internal helper identifying scalable outline font extensions.
+''' @param ext Lowercase file extension with leading dot.
+''' @return _TRUE for .ttf, .ttc, .otf, or .otc.
+FUNCTION __BitmapFont_IsScalableExt (ext AS STRING) AS _BYTE
+    SELECT CASE ext
+        CASE ".ttf", ".ttc", ".otf", ".otc"
+            __BitmapFont_IsScalableExt = _TRUE
+    END SELECT
+END FUNCTION
+
+''' @brief Internal helper validating uppercase image format names against the lossless export allowlist.
+''' @param fmt Uppercase format token.
+''' @return _TRUE for PNG, BMP, GIF, QOI, TGA, or WEBP.
+FUNCTION __BitmapFont_IsLosslessFormat (fmt AS STRING) AS _BYTE
+    SELECT CASE fmt
+        CASE "PNG", "BMP", "GIF", "QOI", "TGA", "WEBP"
+            __BitmapFont_IsLosslessFormat = _TRUE
+    END SELECT
+END FUNCTION
+
+''' @brief Internal helper scanning a 32-bpp image memory buffer for any pixel with alpha < 255.
+''' @param memImg Locked _MEM descriptor of the 32-bpp image.
+''' @param imgW Image width in pixels.
+''' @param imgH Image height in pixels.
+''' @return _TRUE if any pixel is non-opaque.
+FUNCTION __BitmapFont_HasTransparency (memImg AS _MEM, imgW AS LONG, imgH AS LONG) AS _BYTE
+    DIM totalPx AS _INTEGER64: totalPx = imgW
+    totalPx = totalPx * imgH
+
+    DIM i AS _INTEGER64
+    DIM pxColor AS _UNSIGNED LONG
+    FOR i = 0 TO totalPx - 1
+        _MEMGET memImg, memImg.OFFSET + i * 4, pxColor
+        IF _ALPHA32(pxColor) < 255 THEN
+            __BitmapFont_HasTransparency = _TRUE
+            EXIT FUNCTION
+        END IF
+    NEXT i
+END FUNCTION
+
+''' @brief Internal helper finding the most frequent RGB color along all four outer edges of a 32-bpp image.
+''' @param memImg Locked _MEM descriptor of the 32-bpp image.
+''' @param imgW Image width in pixels.
+''' @param imgH Image height in pixels.
+''' @return Opaque ARGB color most common on the outer border.
+FUNCTION __BitmapFont_DetectBorderBg (memImg AS _MEM, imgW AS LONG, imgH AS LONG) AS _UNSIGNED LONG
+    CONST MAX_BINS& = 256&
+    DIM binColors(1 TO MAX_BINS) AS _UNSIGNED LONG
+    DIM binCounts(1 TO MAX_BINS) AS LONG
+    DIM binUsed AS LONG: binUsed = 0
+
+    DIM AS LONG x, y, i, bestIdx, bestCount
+    DIM pxColor AS _UNSIGNED LONG
+
+    ' Top and bottom edges
+    FOR x = 0 TO imgW - 1
+        _MEMGET memImg, memImg.OFFSET + x * 4, pxColor
+        pxColor = pxColor OR __BITMAPFONT_OPAQUE_BLACK
+        __BitmapFont_TallyColor binColors(), binCounts(), binUsed, MAX_BINS, pxColor
+
+        IF imgH > 1 THEN
+            _MEMGET memImg, memImg.OFFSET + (CLNG(imgH - 1) * imgW + x) * 4, pxColor
+            pxColor = pxColor OR __BITMAPFONT_OPAQUE_BLACK
+            __BitmapFont_TallyColor binColors(), binCounts(), binUsed, MAX_BINS, pxColor
+        END IF
+    NEXT x
+
+    ' Left and right edges (excluding already-counted corners)
+    FOR y = 1 TO imgH - 2
+        _MEMGET memImg, memImg.OFFSET + CLNG(y) * imgW * 4, pxColor
+        pxColor = pxColor OR __BITMAPFONT_OPAQUE_BLACK
+        __BitmapFont_TallyColor binColors(), binCounts(), binUsed, MAX_BINS, pxColor
+
+        IF imgW > 1 THEN
+            _MEMGET memImg, memImg.OFFSET + (CLNG(y) * imgW + (imgW - 1)) * 4, pxColor
+            pxColor = pxColor OR __BITMAPFONT_OPAQUE_BLACK
+            __BitmapFont_TallyColor binColors(), binCounts(), binUsed, MAX_BINS, pxColor
+        END IF
+    NEXT y
+
+    bestIdx = 1
+    bestCount = -1
+    FOR i = 1 TO binUsed
+        IF binCounts(i) > bestCount THEN
+            bestCount = binCounts(i)
+            bestIdx = i
+        END IF
+    NEXT i
+
+    IF binUsed > 0 THEN
+        __BitmapFont_DetectBorderBg = binColors(bestIdx)
+    ELSE
+        __BitmapFont_DetectBorderBg = __BITMAPFONT_OPAQUE_BLACK
+    END IF
+END FUNCTION
+
+''' @brief Internal helper incrementing a color frequency table bin for border background detection.
+''' @param binColors Array storing unique colors.
+''' @param binCounts Array storing occurrence counts.
+''' @param binUsed Number of populated bins (mutated when adding a color).
+''' @param maxBins Maximum capacity of binColors and binCounts.
+''' @param sampleColor Opaque color sample to tally.
+SUB __BitmapFont_TallyColor (binColors() AS _UNSIGNED LONG, binCounts() AS LONG, binUsed AS LONG, maxBins AS LONG, sampleColor AS _UNSIGNED LONG)
+    DIM i AS LONG
+    FOR i = 1 TO binUsed
+        IF binColors(i) = sampleColor THEN
+            binCounts(i) = binCounts(i) + 1
+            EXIT SUB
+        END IF
+    NEXT i
+
+    IF binUsed < maxBins THEN
+        binUsed = binUsed + 1
+        binColors(binUsed) = sampleColor
+        binCounts(binUsed) = 1
+    END IF
+END SUB
+
+''' @brief Internal helper writing a single glyph directly into a 32-bpp image memory buffer (no alpha blending).
+''' @param fontData Source font instance.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @param memImg Locked _MEM descriptor of the destination 32-bpp image.
+''' @param imgW Stride/width of the destination image in pixels.
+''' @param dstX Left destination pixel coordinate (must fit within destination image).
+''' @param dstY Top destination pixel coordinate (must fit within destination image).
+''' @param fgColor Foreground ARGB color.
+''' @param bgColor Background ARGB color.
+SUB __BitmapFont_BlitGlyphToMem (fontData AS BitmapFont, glyphIdx AS LONG, memImg AS _MEM, imgW AS LONG, dstX AS LONG, dstY AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG)
+    DIM baseByte AS LONG: baseByte = glyphIdx * fontData.glyphBytes + 1
+    DIM rowBytes AS LONG: rowBytes = fontData.rowBytes
+    DIM AS LONG x, y, byteVal
+    DIM rowOffset AS _OFFSET
+    DIM outCol AS _UNSIGNED LONG
+
+    FOR y = 0 TO fontData.glyphH - 1
+        rowOffset = memImg.OFFSET + (CLNG(dstY + y) * imgW + dstX) * 4
+        FOR x = 0 TO fontData.glyphW - 1
+            IF (x AND 7) = 0 THEN
+                byteVal = ASC(fontData.glyphData, baseByte + y * rowBytes + (x \ 8))
+            END IF
+            IF _READBIT(byteVal, 7 - (x AND 7)) <> 0 THEN
+                outCol = fgColor
+            ELSE
+                outCol = bgColor
+            END IF
+            _MEMPUT memImg, rowOffset + (x * 4), outCol
+        NEXT x
+    NEXT y
+END SUB
+
+''' @brief Internal helper compositing a single glyph onto a clipped 32-bpp image memory buffer with alpha handling.
+''' @param fontData Source font instance.
+''' @param glyphIdx Glyph index (0 to 255).
+''' @param memImg Locked _MEM descriptor of the destination 32-bpp image.
+''' @param imgW Destination image width in pixels.
+''' @param imgH Destination image height in pixels.
+''' @param dstX Left destination pixel coordinate.
+''' @param dstY Top destination pixel coordinate.
+''' @param fgColor Foreground ARGB color.
+''' @param bgColor Background ARGB color.
+SUB __BitmapFont_BlendGlyphToMem (fontData AS BitmapFont, glyphIdx AS LONG, memImg AS _MEM, imgW AS LONG, imgH AS LONG, dstX AS LONG, dstY AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG)
+    DIM baseByte AS LONG: baseByte = glyphIdx * fontData.glyphBytes + 1
+    DIM rowBytes AS LONG: rowBytes = fontData.rowBytes
+    DIM fgA AS LONG: fgA = _ALPHA32(fgColor)
+    DIM bgA AS LONG: bgA = _ALPHA32(bgColor)
+    DIM AS LONG x, y, px, py, byteVal, srcA
+    DIM rowOffset AS _OFFSET
+    DIM AS _UNSIGNED LONG srcCol, dstCol
+
+    FOR y = 0 TO fontData.glyphH - 1
+        py = dstY + y
+        IF py >= 0 _ANDALSO py < imgH THEN
+            rowOffset = memImg.OFFSET + CLNG(py) * imgW * 4
+            FOR x = 0 TO fontData.glyphW - 1
+                px = dstX + x
+                IF px >= 0 _ANDALSO px < imgW THEN
+                    byteVal = ASC(fontData.glyphData, baseByte + y * rowBytes + (x \ 8))
+                    IF _READBIT(byteVal, 7 - (x AND 7)) <> 0 THEN
+                        srcCol = fgColor
+                        srcA = fgA
+                    ELSE
+                        srcCol = bgColor
+                        srcA = bgA
+                    END IF
+
+                    IF srcA = 255 THEN
+                        _MEMPUT memImg, rowOffset + (px * 4), srcCol
+                    ELSEIF srcA > 0 THEN
+                        _MEMGET memImg, rowOffset + (px * 4), dstCol
+                        DIM invA AS LONG: invA = 255 - srcA
+                        DIM AS LONG r, g, b, a
+                        r = (_RED32(srcCol) * srcA + _RED32(dstCol) * invA) \ 255
+                        g = (_GREEN32(srcCol) * srcA + _GREEN32(dstCol) * invA) \ 255
+                        b = (_BLUE32(srcCol) * srcA + _BLUE32(dstCol) * invA) \ 255
+                        a = srcA + (_ALPHA32(dstCol) * invA) \ 255
+                        dstCol = _RGBA32(r, g, b, a)
+                        _MEMPUT memImg, rowOffset + (px * 4), dstCol
+                    END IF
+                END IF
+            NEXT x
+        END IF
+    NEXT y
+END SUB

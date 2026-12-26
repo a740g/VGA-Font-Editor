@@ -1,6 +1,6 @@
 # VGA Font Editor
 
-A cross-platform editor, converter, and reusable [PSF1](https://en.wikipedia.org/wiki/PC_Screen_Font) font library for 8-pixel-wide VGA ROM fonts, written in pure [QB64-PE](https://github.com/QB64-Phoenix-Edition/QB64pe) with no third-party dependencies.
+A cross-platform bitmap font editor, importer, exporter, and standalone [BitmapFont](docs/API.md) library written in pure [QB64-PE](https://github.com/QB64-Phoenix-Edition/QB64pe) with no third-party dependencies.
 
 ![Screenshot](screenshots/Screenshot1.png)
 ![Screenshot](screenshots/Screenshot2.png)
@@ -10,12 +10,21 @@ A cross-platform editor, converter, and reusable [PSF1](https://en.wikipedia.org
 ## Features
 
 - Pure QB64-PE implementation with no third-party libraries
-- Cross-platform support for Windows, Linux, and macOS
-- Supports 8×8 through 8×32 PSF1 (PC Screen Font v1) fonts with 256 glyphs
-- Imports fonts from PSF1 files, raw 256-glyph VGA ROM font dumps, and 16×16 or 32×8 glyph atlas images (any format supported by QB64-PE)
-- Interactive character selector and glyph editor with keyboard and mouse support, clipboard cut/copy/paste, flips, invert, lines, and wrap-around shifts
-- Includes `bin2psf` command-line utility for batch-converting raw VGA ROM dumps to PSF1
-- Includes reusable `PSF1.bi` / `PSF1.bm` library for rendering and editing fonts
+- Cross-platform support for Windows, Linux, and macOS (including drag-and-drop via `_ACCEPTFILEDROP`)
+- Unified **256-glyph**, fixed-width canonical font model at any width and height
+- Imports from:
+  - QB64-PE `_LOADFONT` formats (`PSF1`, `PSF2`, `TTF`, `TTC`, `OTF`, `OTC`, `BDF`, `PCF`, `FNT`, `FON`) with automatic size probing
+  - Raw 256-glyph 8-pixel-wide VGA ROM dumps (`.fnt`, `.f16`, `.f14`, `.f08`, `.raw`)
+  - Bitmap font atlas images (`16×16`, `32×8`, or custom grid) with auto-detected grid layout, border/alpha background detection, threshold, and polarity inversion
+- Exports to:
+  - **PSF1** (v1, mode `0`, no Unicode table) — with an explicit conversion dialog when a font is not `8 × 1..255`
+  - **Lossless bitmap atlas images** via `_SAVEIMAGE`: `PNG`, `BMP`, `GIF`, `QOI`, `TGA`, and `WEBP`
+- Modern 1280×720 32-bpp resizable UI (`$RESIZE:SMOOTH`, built-in CP437 `_FONT 16`) with:
+  - Animated starfield empty state featuring the classic ANSI logo (also available under `Help -> About`)
+  - Unified workspace with 16×16 glyph overview, zoomed pixel editor, tools, font metadata, 4×4 tiled preview, and live scaled text preview (`1×`/`2×`/`3×`, optional smooth scaling)
+  - Continuous LMB/RMB drag painting with 64-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`)
+  - Built-in recursive `fonts/` browser (`F4`) and full-screen preview (`F5`)
+- Standalone zero-dependency `BitmapFont.bi` / `BitmapFont.bm` library ready to copy into other QB64-PE apps and games
 
 ## Requirements
 
@@ -30,7 +39,13 @@ A cross-platform editor, converter, and reusable [PSF1](https://en.wikipedia.org
 make
 ```
 
-This builds `VGAFontEditor` and `bin2psf` (`.exe` on Windows) in the project root.
+This builds `VGAFontEditor` (`.exe` on Windows) in the project root.
+
+To build and run the automated test suites (`tests/test_bitmapfont.bas` and `tests/test_tui.bas`):
+
+```sh
+make test
+```
 
 If `qb64pe` is not located in `.`, `../qb64pe`, `../QB64pe`, or `../QB64PE`, pass its directory explicitly:
 
@@ -38,7 +53,7 @@ If `qb64pe` is not located in `.`, `../qb64pe`, `../QB64pe`, or `../QB64PE`, pas
 make QB64PE_PATH=/path/to/qb64pe
 ```
 
-To remove build artifacts (including any executables produced inside `source/`):
+To remove build artifacts:
 
 ```sh
 make clean
@@ -46,52 +61,40 @@ make clean
 
 ### QB64-PE IDE
 
-Open [source/VGAFontEditor.bas](source/VGAFontEditor.bas) (or [source/bin2psf.bas](source/bin2psf.bas)) in the QB64-PE IDE and press `F5` to compile and run.
+Open [source/VGAFontEditor.bas](source/VGAFontEditor.bas) in the QB64-PE IDE and press `F5` to compile and run.
 
 ## Usage
 
-### Editor
-
 ```text
-VGAFontEditor [fontfile.psf]
+VGAFontEditor [fontfile]
 ```
 
-Pass `/?` or `-?` to display syntax help.
+Pass `/?` or `-?` to display syntax help, or drag and drop any supported font or atlas image directly onto the window.
 
-| Context | Control | Action |
-| --- | --- | --- |
-| Welcome screen | `F1` | Load an existing `.psf` font |
-| Welcome screen | `F2` | Create a new font (height `8`–`32`) |
-| Welcome screen | `F3` | Import from a glyph atlas image or raw ROM dump |
-| Welcome screen | `Enter` | Open the character selector (when a font is loaded) |
-| Welcome screen | `Esc` | Quit |
-| Character selector | Arrow keys / Mouse | Move selection across the 256 glyphs |
-| Character selector | `Enter` / Left or Right click | Edit selected character |
-| Character selector | `F1` / `F2` / `F9` | Load / New / Save font |
-| Character selector | `F5` | Show font preview |
-| Character selector | `Esc` | Return to welcome screen |
-| Glyph editor | Arrow keys / Mouse | Move pixel cursor |
-| Glyph editor | Left button / Right button | Turn pixel on / off |
-| Glyph editor | `Space` | Toggle pixel |
-| Glyph editor | `Delete` / `Insert` | Clear / fill glyph |
-| Glyph editor | `X` / `C` / `P` | Cut / copy / paste glyph |
-| Glyph editor | `H` / `V` / `I` | Flip horizontal / flip vertical / invert glyph |
-| Glyph editor | `A` / `W` | Draw horizontal / vertical line through cursor |
-| Glyph editor | `Home` / `End` / `PgUp` / `PgDn` | Slide glyph left / right / up / down (wrap-around) |
-| Glyph editor | `Enter` / `Esc` | Save & return / cancel & return |
-| Any | `Alt+Enter` | Toggle fullscreen |
-
-### `bin2psf`
-
-```text
-bin2psf [filespec]
-```
-
-Converts raw 256-glyph VGA ROM font dumps into `filespec.psf`. Supports wildcards and will not overwrite existing `.psf` files.
+| Control | Action |
+| --- | --- |
+| `F1` / `Ctrl+O` | Open font file |
+| `F2` / `Ctrl+N` | Create new font (presets `8×8`, `8×14`, `8×16`, or custom width/height) |
+| `F3` | Import bitmap atlas image (with live grid/bg/threshold preview) |
+| `F4` | Browse fonts in `fonts/` |
+| `F5` | Full-screen text preview (`1×`/`2×`/`3×`, smooth toggle) |
+| `F9` / `Ctrl+S` | Save PSF1 (prompts explicit crop/pad or resample dialog if non-conforming) |
+| `File -> Export Atlas Image...` | Export lossless atlas (`PNG`, `BMP`, `GIF`, `QOI`, `TGA`, `WEBP`) |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo (64-step history; 1 entry per drag stroke) |
+| Left / Right drag | Paint pixel ON / OFF |
+| Arrow keys / `Space` | Move pixel cursor / toggle pixel |
+| `Delete` / `Insert` | Clear / fill glyph |
+| `X` / `C` / `P` | Cut / copy / paste glyph |
+| `H` / `V` / `I` | Flip horizontal / flip vertical / invert glyph |
+| `A` / `W` | Draw horizontal / vertical line through cursor |
+| `Home` / `End` / `PgUp` / `PgDn` | Shift glyph left / right / up / down |
+| `Tab` / `Shift+Tab` | Cycle focus across UI controls |
+| `Alt+Enter` | Toggle fullscreen |
+| `Esc` | Close active menu/dialog, or quit editor |
 
 ## Library & Technical Documentation
 
-See [docs/API.md](docs/API.md) for `PSF1.bi` / `PSF1.bm` integration instructions, full API signatures, glyph bitmap layout, and the PSF1 file format reference.
+See [docs/API.md](docs/API.md) for `BitmapFont.bi` / `BitmapFont.bm` integration instructions, complete API signatures, scaling details, lossless atlas export rules, and the PSF1 file format reference.
 
 Many example fonts are included in `fonts/`. Their original sources are unknown, so creating your own fonts with this tool is recommended for your projects.
 

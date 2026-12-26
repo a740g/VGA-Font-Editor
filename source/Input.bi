@@ -537,3 +537,17 @@ DECLARE FUNCTION Input_GetWindowResizeHeight () AS SINGLE
 ''' @brief Gets the new window size vector if resized.
 ''' @param size Output vector receiving the new window dimensions.
 DECLARE SUB Input_GetWindowResizeSize (size AS Vector2f)
+
+''' @brief Returns true if one or more files were dropped onto the window during this frame.
+''' @return _TRUE if dropped files are available, _FALSE otherwise.
+''' @note The application must call _ACCEPTFILEDROP after creating its graphics window.
+DECLARE FUNCTION Input_HasDroppedFiles () AS _BYTE
+
+''' @brief Returns the number of files dropped onto the window during this frame.
+''' @return Count of dropped files (0 if none).
+DECLARE FUNCTION Input_GetDroppedFileCount () AS LONG
+
+''' @brief Returns a dropped file path by 1-based index for the current frame.
+''' @param index 1-based dropped file index (1..Input_GetDroppedFileCount).
+''' @return Dropped file path string, or empty string if index is out of bounds.
+DECLARE FUNCTION Input_GetDroppedFile (index AS LONG) AS STRING

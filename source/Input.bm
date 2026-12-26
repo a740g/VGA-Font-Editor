@@ -71,6 +71,7 @@ TYPE __Input
     mse AS __Input_MouseEvent
     isWindowEvent AS _BYTE
     win AS __Input_WindowState
+    droppedFileCount AS LONG
     isGamepadEvent AS _BYTE
     gp(1 TO 2) AS __Input_GamepadState
     deadzone AS DOUBLE
@@ -94,6 +95,7 @@ TYPE __Input
 END TYPE
 
 DIM __Input AS __Input
+REDIM __Input_DroppedFiles(1 TO 1) AS STRING
 
 ''' @brief Applies symmetric deadzone filtering to a normalized axis value in [-1.0, 1.0].
 ''' @param rawValue Raw normalized axis value in [-1.0, 1.0].
@@ -128,6 +130,7 @@ END FUNCTION
 ''' @note Run this once per frame in the main application loop.
 SUB Input_Update ()
     SHARED __Input AS __Input
+    SHARED __Input_DroppedFiles() AS STRING
 
     STATIC lastMBDown(INPUT_MOUSE_BUTTON_FIRST TO INPUT_MOUSE_BUTTON_LAST) AS _BYTE
     STATIC lastGPDown(1 TO 2, INPUT_GAMEPAD_BUTTON_FIRST TO INPUT_GAMEPAD_BUTTON_LAST) AS _BYTE
@@ -284,6 +287,20 @@ SUB Input_Update ()
     IF _EXIT THEN
         __Input.isWindowEvent = _TRUE
         __Input.win.shouldClose = _TRUE
+    END IF
+
+    ' Poll drag-and-drop file list (cleared every frame)
+    __Input.droppedFileCount = 0
+    DIM dropTotal AS LONG: dropTotal = _TOTALDROPPEDFILES
+    IF dropTotal > 0 THEN
+        __Input.isWindowEvent = _TRUE
+        __Input.droppedFileCount = dropTotal
+        REDIM __Input_DroppedFiles(1 TO dropTotal) AS STRING
+        DIM dropIdx AS LONG
+        FOR dropIdx = 1 TO dropTotal
+            __Input_DroppedFiles(dropIdx) = _DROPPEDFILE$(dropIdx)
+        NEXT dropIdx
+        _FINISHDROP
     END IF
 
     ' 6. Synthesize Discrete TUI Navigation Pulses (Left Stick + D-Pad with held auto-repeat)
@@ -1001,3 +1018,29 @@ SUB Input_GetWindowResizeSize (size AS Vector2f)
     SHARED __Input AS __Input
     size = __Input.win.size
 END SUB
+
+''' @brief Returns true if one or more files were dropped onto the window during this frame.
+''' @return _TRUE if dropped files are available, _FALSE otherwise.
+''' @note The application must call _ACCEPTFILEDROP after creating its graphics window.
+FUNCTION Input_HasDroppedFiles () AS _BYTE
+    SHARED __Input AS __Input
+    Input_HasDroppedFiles = (__Input.droppedFileCount > 0)
+END FUNCTION
+
+''' @brief Returns the number of files dropped onto the window during this frame.
+''' @return Count of dropped files (0 if none).
+FUNCTION Input_GetDroppedFileCount () AS LONG
+    SHARED __Input AS __Input
+    Input_GetDroppedFileCount = __Input.droppedFileCount
+END FUNCTION
+
+''' @brief Returns a dropped file path by 1-based index for the current frame.
+''' @param index 1-based dropped file index (1..Input_GetDroppedFileCount).
+''' @return Dropped file path string, or empty string if index is out of bounds.
+FUNCTION Input_GetDroppedFile (index AS LONG) AS STRING
+    SHARED __Input AS __Input
+    SHARED __Input_DroppedFiles() AS STRING
+    IF index >= 1 _ANDALSO index <= __Input.droppedFileCount THEN
+        Input_GetDroppedFile = __Input_DroppedFiles(index)
+    END IF
+END FUNCTION

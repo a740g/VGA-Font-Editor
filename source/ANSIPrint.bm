@@ -123,7 +123,7 @@ SUB ANSIPrint_Initialize ()
         __ANSIPrint_ColorLUT(c).a = 255
     NEXT c
 
-    REDIM __ANSIPrint_Args(1 TO UBOUND(__ANSIPrint_Args)) AS LONG ' reset the CSI arg list
+    REDIM __ANSIPrint_Args(1 TO __ANSIPRINT_ARG_COUNT) AS LONG ' reset the CSI arg list
 
     __ANSIPrint_State.state = __ANSIPRINT_STATE_TEXT ' start parsing regular text by default
     __ANSIPrint_State.argIndex = 0 ' reset argument index

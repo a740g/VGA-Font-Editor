@@ -45,21 +45,30 @@ QB64PE_FLAGS := -x -w -e -m -f:OptimizeCppProgram=true
 
 TARGET := VGAFontEditor$(EXTENSION)
 SOURCE := source/VGAFontEditor.bas
-TOOL_TARGET := bin2psf$(EXTENSION)
-TOOL_SOURCE := source/bin2psf.bas
+TEST_TARGET := tests/test_bitmapfont$(EXTENSION)
+TEST_SOURCE := tests/test_bitmapfont.bas
+TUI_TEST_TARGET := tests/test_tui$(EXTENSION)
+TUI_TEST_SOURCE := tests/test_tui.bas
 
 rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
 DEPS := $(call rwildcard,source,*.bas *.bi *.bm *.h *.hpp *.c *.cpp *.ico)
 
-.PHONY: all clean
+.PHONY: all test clean
 
-all: $(TARGET) $(TOOL_TARGET)
+all: $(TARGET)
 
 $(TARGET): $(SOURCE) $(DEPS)
 	$(QB64PE) $(QB64PE_FLAGS) $(SOURCE) -o $@
 
-$(TOOL_TARGET): $(TOOL_SOURCE) $(DEPS)
-	$(QB64PE) $(QB64PE_FLAGS) $(TOOL_SOURCE) -o $@
+test: $(TEST_TARGET) $(TUI_TEST_TARGET)
+	$(call FIXPATH,./$(TEST_TARGET))
+	$(call FIXPATH,./$(TUI_TEST_TARGET))
+
+$(TEST_TARGET): $(TEST_SOURCE) tests/Catch.bi $(DEPS)
+	$(QB64PE) $(QB64PE_FLAGS) $(TEST_SOURCE) -o $@
+
+$(TUI_TEST_TARGET): $(TUI_TEST_SOURCE) tests/Catch.bi $(DEPS)
+	$(QB64PE) $(QB64PE_FLAGS) $(TUI_TEST_SOURCE) -o $@
 
 clean:
-	-$(RM) $(call FIXPATH,$(TARGET) source/$(TARGET) $(TOOL_TARGET) source/$(TOOL_TARGET))
+	-$(RM) $(call FIXPATH,$(TARGET) source/$(TARGET) bin2psf$(EXTENSION) source/bin2psf$(EXTENSION) $(TEST_TARGET) $(TUI_TEST_TARGET))

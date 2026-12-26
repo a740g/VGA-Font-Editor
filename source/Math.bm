@@ -7,15 +7,6 @@ $INCLUDEONCE
 
 '$INCLUDE:'Math.bi'
 
-''' @brief Reverses the bit order of an 8-bit unsigned value.
-''' @param value The byte whose bits should be reversed.
-''' @return The byte with all 8 bits reversed.
-FUNCTION Math_ReverseBitsByte (value AS _UNSIGNED _BYTE) AS _UNSIGNED _BYTE
-    DIM reversed AS _UNSIGNED _BYTE: reversed = _SHL(value AND &H55~%%, 1) OR _SHR(value AND &HAA~%%, 1)
-    reversed = _SHL(reversed AND &H33~%%, 2) OR _SHR(reversed AND &HCC~%%, 2)
-    Math_ReverseBitsByte = _SHR(reversed, 4) OR _SHL(reversed, 4)
-END FUNCTION
-
 ''' @brief Generates a random integer within an inclusive range.
 ''' @param minimum Inclusive lower bound.
 ''' @param maximum Inclusive upper bound, greater than or equal to minimum.

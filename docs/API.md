@@ -1,116 +1,141 @@
 # API & Technical Documentation
 
-VGA Font Editor provides a reusable pure QB64-PE [PSF1](https://en.wikipedia.org/wiki/PC_Screen_Font) (PC Screen Font v1) library in `source/`:
+VGA Font Editor provides a standalone, zero-dependency, pure QB64-PE bitmap font library in `source/`:
 
-- [`source/PSF1.bi`](../source/PSF1.bi) / [`source/PSF1.bm`](../source/PSF1.bm) — Loader, writer, glyph editor helpers, and pixel-accurate renderer for 8-pixel-wide, 256-glyph PSF1 fonts.
+- [`source/BitmapFont.bi`](../source/BitmapFont.bi) / [`source/BitmapFont.bm`](../source/BitmapFont.bm) — Fixed 256-glyph canonical bitmap font model, `_LOADFONT` probing/import, raw VGA ROM loader, smart bitmap atlas importer, lazy 32-bpp software atlas, scaled/tinted software renderer, PSF1 exporter, and lossless atlas exporter (`_SAVEIMAGE`).
 
 ## Integration
 
-Copy the required `.bi` and `.bm` files from [`source/`](../source/) into your project:
+Copy only **2 files** into any QB64-PE project:
 
-- `PSF1.bi` requires `Vector2i.bi`.
-- `PSF1.bm` requires `PSF1.bi` and `File.bi`.
-- Include the `.bm` implementation files (`Asc.bm`, `File.bm`, `Pathname.bm`, `PSF1.bm`, `String.bm`) in alphabetical order in your main `.bas` file before program logic. Each `.bm` includes its own matching `.bi` and direct dependencies. See [`source/VGAFontEditor.bas`](../source/VGAFontEditor.bas).
+- [`source/BitmapFont.bi`](../source/BitmapFont.bi)
+- [`source/BitmapFont.bm`](../source/BitmapFont.bm)
+
+`BitmapFont` has **zero** external module dependencies and **zero** global state. Include `BitmapFont.bi` in headers or before calling code, and include `BitmapFont.bm` in your main `.bas` file (alphabetically alongside other `.bm` includes).
 
 ---
 
-## PSF1 API (`source/PSF1.bi`)
+## `BitmapFont` API (`source/BitmapFont.bi`)
 
 ### Constants
 
-```qb64
-' PSF1 file header magic bytes
-CONST PSF1_MAGIC0~%% = &H36~%%
-CONST PSF1_MAGIC1~%% = &H04~%%
-
-' Fixed font glyph width in pixels
-CONST PSF1_FONT_WIDTH& = 8&
-```
+- **Canonical glyph count & format:**
+  - `BITMAPFONT_GLYPH_COUNT& = 256&`
+  - `BITMAPFONT_FORMAT_MONO1~%% = 0~%%` (packed 1-bit MSB-first monochrome bitmap)
+- **Source identifiers (`meta.sourceFormat`):**
+  - `BITMAPFONT_SRC_NONE~%%`, `BITMAPFONT_SRC_CREATED~%%`, `BITMAPFONT_SRC_LOADFONT~%%`, `BITMAPFONT_SRC_RAW~%%`, `BITMAPFONT_SRC_ATLAS~%%`
+- **Atlas background detection modes:**
+  - `BITMAPFONT_BG_AUTO~%%`, `BITMAPFONT_BG_ALPHA~%%`, `BITMAPFONT_BG_TOP_LEFT~%%`, `BITMAPFONT_BG_BOTTOM_RIGHT~%%`, `BITMAPFONT_BG_CUSTOM~%%`
+- **Canvas alignment constants:**
+  - `BITMAPFONT_ALIGN_LEFT~%%`, `BITMAPFONT_ALIGN_CENTER~%%`, `BITMAPFONT_ALIGN_RIGHT~%%`
+  - `BITMAPFONT_VALIGN_TOP~%%`, `BITMAPFONT_VALIGN_CENTER~%%`, `BITMAPFONT_VALIGN_BOTTOM~%%`
+- **Error codes (`0` = success):**
+  - `BITMAPFONT_OK&`, `BITMAPFONT_ERR_INVALID_ARG&`, `BITMAPFONT_ERR_FILE_NOT_FOUND&`, `BITMAPFONT_ERR_FILE_EXISTS&`, `BITMAPFONT_ERR_IO&`, `BITMAPFONT_ERR_UNSUPPORTED_FMT&`, `BITMAPFONT_ERR_BAD_DIMENSIONS&`, `BITMAPFONT_ERR_GLYPH_OOB&`, `BITMAPFONT_ERR_IMAGE_ALLOC&`, `BITMAPFONT_ERR_LOADFONT_FAILED&`, `BITMAPFONT_ERR_WIDTH_NOT_8&`, `BITMAPFONT_ERR_HEIGHT_RANGE&`, `BITMAPFONT_ERR_LOSSY_FORMAT&`, `BITMAPFONT_ERR_EXT_MISMATCH&`
+- **Defaults & bounds:**
+  - `BITMAPFONT_ATLAS_COLS_DEFAULT& = 16&`
+  - `BITMAPFONT_DEFAULT_THRESHOLD~%% = 128~%%`
+  - `BITMAPFONT_PROBE_SIZE_MIN& = 3&`, `BITMAPFONT_PROBE_SIZE_MAX& = 128&`
+  - `BITMAPFONT_SCALABLE_SIZE_MIN& = 8&`, `BITMAPFONT_SCALABLE_SIZE_MAX& = 120&`
+  - `BITMAPFONT_PSF1_WIDTH& = 8&`, `BITMAPFONT_PSF1_HEIGHT_MIN& = 1&`, `BITMAPFONT_PSF1_HEIGHT_MAX& = 255&`
 
 ### Types
 
-```qb64
-' An in-memory PSF1 font representation
-TYPE PSF1
-    fontSize AS Vector2i ' font width and height in pixels
-    bitmap AS STRING ' bitmap of all 256 glyphs in the font
-END TYPE
-```
+- `BitmapFont_AtlasOptions` — `gridCols`, `gridRows`, `cellOffsetX`, `cellOffsetY`, `cellPadX`, `cellPadY`, `firstGlyph`, `bgMode`, `bgColor`, `threshold`, `invertPolarity`.
+- `BitmapFont_LoadFontOptions` — `requestedHeight`, `fontIndex`, `threshold`, `clipToAscender`.
+- `BitmapFont_ImportMeta` — `sourceFormat`, `sourcePath`, `originalWidth`, `originalHeight`, `originalCellCount`, `detectedCols`, `detectedRows`, `detectedBgColor`, `wasPadded`, `wasTruncated`.
+- `BitmapFont` — caller-owned font record holding `isValid`, `pixelFormat`, `glyphW`, `glyphH`, `rowBytes`, `glyphBytes`, `glyphData`, `atlasCols`, `atlasRows`, `atlasFgColor`, `atlasBgColor`, `swAtlas`, `swDirty`, `lastError`, and `meta`.
 
 ### Procedures
 
 ```qb64
-' Rendering & font loading
-DECLARE FUNCTION PSF1_LoadFontFromMemory (buffer AS STRING, fontData AS PSF1) AS _BYTE
-DECLARE FUNCTION PSF1_LoadFontFromFile (fileName AS STRING, fontData AS PSF1) AS _BYTE
-DECLARE SUB PSF1_SetCurrentFont (fontData AS PSF1)
-DECLARE FUNCTION PSF1_GetFontWidth () AS _UNSIGNED _BYTE
-DECLARE FUNCTION PSF1_GetFontHeight () AS _UNSIGNED _BYTE
-DECLARE FUNCTION PSF1_GetDrawStringWidth (text AS STRING) AS LONG
-DECLARE SUB PSF1_DrawCharacter (codePoint AS _UNSIGNED _BYTE, x AS LONG, y AS LONG)
-DECLARE SUB PSF1_DrawString (text AS STRING, x AS LONG, y AS LONG)
+' Lifecycle & creation
+DECLARE FUNCTION BitmapFont_Create (fontData AS BitmapFont, glyphW AS LONG, glyphH AS LONG) AS _BYTE
+DECLARE SUB BitmapFont_Clone (srcFont AS BitmapFont, dstFont AS BitmapFont)
+DECLARE SUB BitmapFont_Free (fontData AS BitmapFont)
 
-' Editing & persistence
-DECLARE SUB PSF1_SetFontHeight (fontHeight AS _UNSIGNED _BYTE)
-DECLARE FUNCTION PSF1_GetFont () AS STRING
-DECLARE FUNCTION PSF1_SetFont (buffer AS STRING) AS _BYTE
-DECLARE FUNCTION PSF1_GetGlyphBitmap (codePoint AS _UNSIGNED _BYTE) AS STRING
-DECLARE SUB PSF1_SetGlyphBitmap (codePoint AS _UNSIGNED _BYTE, glyphBitmap AS STRING)
-DECLARE FUNCTION PSF1_GetGlyphPixel (codePoint AS _UNSIGNED _BYTE, x AS LONG, y AS LONG) AS _BYTE
-DECLARE SUB PSF1_SetGlyphPixel (codePoint AS _UNSIGNED _BYTE, x AS LONG, y AS LONG, isSet AS _BYTE)
-DECLARE SUB PSF1_SetGlyphDefaultBitmap (codePoint AS _UNSIGNED _BYTE)
-DECLARE FUNCTION PSF1_SaveFont (fileName AS STRING) AS _BYTE
+' Font probing & importing
+DECLARE FUNCTION BitmapFont_ProbeFontSizes (fileName AS STRING, fontIndex AS LONG, outMinSize AS LONG, outMaxSize AS LONG) AS _BYTE
+DECLARE FUNCTION BitmapFont_Load (fontData AS BitmapFont, fileName AS STRING, requestedHeight AS LONG) AS _BYTE
+DECLARE FUNCTION BitmapFont_ImportLoadFont (fontData AS BitmapFont, fileName AS STRING, options AS BitmapFont_LoadFontOptions) AS _BYTE
+DECLARE FUNCTION BitmapFont_LoadRaw (fontData AS BitmapFont, fileName AS STRING) AS _BYTE
+DECLARE FUNCTION BitmapFont_LoadRawMemory (fontData AS BitmapFont, buffer AS STRING) AS _BYTE
+DECLARE FUNCTION BitmapFont_ImportAtlas (fontData AS BitmapFont, fileName AS STRING, options AS BitmapFont_AtlasOptions) AS _BYTE
+DECLARE FUNCTION BitmapFont_ImportAtlasImage (fontData AS BitmapFont, imgHandle AS LONG, options AS BitmapFont_AtlasOptions) AS _BYTE
+
+' Export & explicit conversion
+DECLARE FUNCTION BitmapFont_EncodePSF1 (fontData AS BitmapFont, outBuffer AS STRING) AS _BYTE
+DECLARE FUNCTION BitmapFont_SavePSF1 (fontData AS BitmapFont, fileName AS STRING, overwrite AS _BYTE) AS _BYTE
+DECLARE FUNCTION BitmapFont_SaveAtlasImage (fontData AS BitmapFont, fileName AS STRING, imageFormat AS STRING, cols AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, scale AS LONG, overwrite AS _BYTE) AS _BYTE
+DECLARE FUNCTION BitmapFont_ResizeCanvas (srcFont AS BitmapFont, dstFont AS BitmapFont, newW AS LONG, newH AS LONG, alignX AS _UNSIGNED _BYTE, alignY AS _UNSIGNED _BYTE) AS _BYTE
+DECLARE FUNCTION BitmapFont_Resample (srcFont AS BitmapFont, dstFont AS BitmapFont, newW AS LONG, newH AS LONG, threshold AS _UNSIGNED _BYTE) AS _BYTE
+
+' Metadata & error reporting
+DECLARE FUNCTION BitmapFont_GetWidth (fontData AS BitmapFont) AS LONG
+DECLARE FUNCTION BitmapFont_GetHeight (fontData AS BitmapFont) AS LONG
+DECLARE FUNCTION BitmapFont_GetStringWidth (fontData AS BitmapFont, text AS STRING) AS LONG
+DECLARE FUNCTION BitmapFont_GetStringWidthScaled (fontData AS BitmapFont, text AS STRING, scale AS SINGLE) AS LONG
+DECLARE FUNCTION BitmapFont_GetLastError (fontData AS BitmapFont) AS LONG
+DECLARE FUNCTION BitmapFont_GetErrorText (errorCode AS LONG) AS STRING
+
+' Canonical glyph access & editing
+DECLARE FUNCTION BitmapFont_GetGlyphPixel (fontData AS BitmapFont, glyphIdx AS LONG, x AS LONG, y AS LONG) AS _BYTE
+DECLARE SUB BitmapFont_SetGlyphPixel (fontData AS BitmapFont, glyphIdx AS LONG, x AS LONG, y AS LONG, isSet AS _BYTE)
+DECLARE FUNCTION BitmapFont_GetGlyphBitmap (fontData AS BitmapFont, glyphIdx AS LONG) AS STRING
+DECLARE SUB BitmapFont_SetGlyphBitmap (fontData AS BitmapFont, glyphIdx AS LONG, glyphBitmap AS STRING)
+DECLARE SUB BitmapFont_ClearGlyph (fontData AS BitmapFont, glyphIdx AS LONG)
+DECLARE SUB BitmapFont_FillGlyph (fontData AS BitmapFont, glyphIdx AS LONG)
+DECLARE SUB BitmapFont_InvertGlyph (fontData AS BitmapFont, glyphIdx AS LONG)
+DECLARE SUB BitmapFont_FlipGlyphH (fontData AS BitmapFont, glyphIdx AS LONG)
+DECLARE SUB BitmapFont_FlipGlyphV (fontData AS BitmapFont, glyphIdx AS LONG)
+DECLARE SUB BitmapFont_ShiftGlyph (fontData AS BitmapFont, glyphIdx AS LONG, deltaX AS LONG, deltaY AS LONG, wrapAround AS _BYTE)
+DECLARE SUB BitmapFont_DrawGlyphLineH (fontData AS BitmapFont, glyphIdx AS LONG, rowY AS LONG, isSet AS _BYTE)
+DECLARE SUB BitmapFont_DrawGlyphLineV (fontData AS BitmapFont, glyphIdx AS LONG, colX AS LONG, isSet AS _BYTE)
+DECLARE SUB BitmapFont_SetGlyphBuiltin (fontData AS BitmapFont, glyphIdx AS LONG)
+
+' Software atlas lifecycle
+DECLARE SUB BitmapFont_SetAtlasLayout (fontData AS BitmapFont, cols AS LONG)
+DECLARE SUB BitmapFont_SetAtlasColors (fontData AS BitmapFont, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG)
+DECLARE FUNCTION BitmapFont_EnsureSoftwareAtlas (fontData AS BitmapFont) AS _BYTE
+DECLARE FUNCTION BitmapFont_GetSoftwareAtlas (fontData AS BitmapFont) AS LONG
+DECLARE SUB BitmapFont_ReleaseSoftwareAtlas (fontData AS BitmapFont)
+
+' Software rendering & scaling
+DECLARE SUB BitmapFont_DrawGlyph (fontData AS BitmapFont, glyphIdx AS LONG, x AS LONG, y AS LONG, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG)
+DECLARE SUB BitmapFont_DrawGlyphScaled (fontData AS BitmapFont, glyphIdx AS LONG, x AS LONG, y AS LONG, scale AS SINGLE, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, smooth AS _BYTE)
+DECLARE SUB BitmapFont_DrawGlyphAtHeight (fontData AS BitmapFont, glyphIdx AS LONG, x AS LONG, y AS LONG, targetH AS LONG, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, smooth AS _BYTE)
+DECLARE SUB BitmapFont_DrawGlyphEx (fontData AS BitmapFont, glyphIdx AS LONG, x AS SINGLE, y AS SINGLE, destW AS SINGLE, destH AS SINGLE, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, smooth AS _BYTE)
+DECLARE SUB BitmapFont_DrawString (fontData AS BitmapFont, text AS STRING, x AS LONG, y AS LONG, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG)
+DECLARE SUB BitmapFont_DrawStringScaled (fontData AS BitmapFont, text AS STRING, x AS LONG, y AS LONG, scale AS SINGLE, letterGap AS LONG, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, smooth AS _BYTE)
+DECLARE SUB BitmapFont_DrawStringAtHeight (fontData AS BitmapFont, text AS STRING, x AS LONG, y AS LONG, targetH AS LONG, letterGap AS LONG, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, smooth AS _BYTE)
+DECLARE SUB BitmapFont_DrawStringEx (fontData AS BitmapFont, text AS STRING, x AS SINGLE, y AS SINGLE, destW AS SINGLE, destH AS SINGLE, letterGap AS SINGLE, destImg AS LONG, fgColor AS _UNSIGNED LONG, bgColor AS _UNSIGNED LONG, smooth AS _BYTE)
 ```
-
-### Behavior Notes
-
-- `PSF1_LoadFontFromMemory` checks for at least 5 bytes, validates `PSF1_MAGIC0`/`PSF1_MAGIC1`, ignores the mode byte, requires a nonzero height byte, and sets the active font automatically if no font is currently loaded.
-- `PSF1_LoadFontFromFile` reads the file via `File_Load` (supports local disk paths and HTTP URLs) and delegates to `PSF1_LoadFontFromMemory`.
-- `PSF1_DrawCharacter` and `PSF1_DrawString` draw using the current foreground color, `_BACKGROUNDCOLOR`, and `_PRINTMODE` (`_KEEPBACKGROUND`, `_ONLYBACKGROUND`, or default fill background).
-- `PSF1_SetFontHeight` replaces the active font bitmap buffer and initializes all 256 glyphs from QB64-PE's matching built-in font (`8`, `14`, or `16`).
-- `PSF1_SetFont` accepts raw 256-glyph bitmap data whose byte length is a nonzero multiple of 256.
-- `PSF1_SaveFont` always writes mode byte `0` and overwrites existing files without prompting; callers should confirm overwrites first.
 
 ---
 
-## Technical Reference
+## Ownership & Behavior Notes
 
-### What Is a VGA ROM Font?
+- **Ownership:** Callers own every `BitmapFont` value. Always release instances with `BitmapFont_Free`. `BitmapFont_Clone` deep-copies `glyphData` and `meta` with no shared atlas handle (safe even when aliasing `srcFont` and `dstFont`). `BitmapFont_GetSoftwareAtlas` returns a borrowed handle; never call `_FREEIMAGE` on it. `BitmapFont_ImportAtlasImage` never frees the caller's image handle.
+- **Lazy software atlas:** `swAtlas` is allocated only on first call to `BitmapFont_EnsureSoftwareAtlas`, `BitmapFont_GetSoftwareAtlas`, or atlas-backed scaled rendering. Edits update only the modified glyph cell in place when `swAtlas` is already built and clean.
+- **Scaling & spacing:** `DrawStringEx` uses edge-aligned destination rectangles (`INT(x + i * pitch)` .. `INT(x + (i + 1) * pitch - letterGap) - 1`) so fractional scales never introduce 1-pixel gaps or overlapping columns. Pass `smooth = _FALSE` for crisp nearest-neighbor scaling or `_TRUE` for `_PUTIMAGE ..., _SMOOTH`.
+- **`_LOADFONT` probing & CP437 caveat:** Scalable fonts (`.ttf`, `.ttc`, `.otf`, `.otc`) skip probing and report `8..120`. Bitmap fonts probe `3..128` via `_LOADFONT(..., "MONOSPACE, DONTBLEND", fontIndex)`. For PSF files containing a Unicode mapping table (`PSF1_MODEHASTAB`), QB64-PE maps `CHR$(0..255)` through CP437; non-CP437 codepoints may appear blank or remapped, and glyphs `256..511` in `MODE512` fonts are ignored.
+- **Smart atlas detection:** When `gridCols = 0` and `gridRows = 0`, auto-detection tests `32×8` and `16×16`. When both divide cleanly, `32×8` is preferred if `16×16` would yield wider-than-tall cells (handling both `fntcol16` `256×H` sheets and `288×112` `mdacp437.png` while keeping `256×256` `sm_16x16.png` as `16×16`). `BITMAPFONT_BG_AUTO` checks for any pixel with alpha `< 255`, otherwise picks the most frequent outer-border RGB color.
+- **Raw VGA ROM dumps:** `BitmapFont_LoadRawMemory` accepts nonzero multiples of 256 bytes (heights `1..255`) and rejects plain-text Unicode mapping lists starting with `"U+00"` (such as `fonts/raw/*.256`).
+- **PSF1 export constraints:** Strictly requires `glyphW = 8` and `1 <= glyphH <= 255` (always 256 glyphs, mode `0`, no Unicode table). Returns `BITMAPFONT_ERR_WIDTH_NOT_8` or `BITMAPFONT_ERR_HEIGHT_RANGE` instead of silently modifying glyphs.
+- **Lossless atlas export:** `_SAVEIMAGE` lets `fileName`'s extension override `requirements$`. `BitmapFont_SaveAtlasImage` therefore validates **both** the format string and file extension against the lossless allowlist (`PNG`, `BMP`, `GIF`, `QOI`, `TGA`, `WEBP`), rejecting lossy formats (`JPG`, etc.) and extension mismatches.
 
-VGA ROM fonts are fixed-width bitmap fonts embedded in the VGA ROM BIOS. See:
+---
 
-- [VGA Fonts](https://wiki.osdev.org/VGA_Fonts)
-- [VGA ROM Fonts](http://www.alexandrugroza.ro/microelectronics/essays-research/vga-rom-fonts/index.html)
-- [romfont](https://github.com/spacerace/romfont)
+## Other Overhauled Modules
 
-### Glyph Bitmap Layout in Memory
+- [`source/TUI.bi`](../source/TUI.bi) / [`source/TUI.bm`](../source/TUI.bm) — Immediate-mode TUI adapted for 32-bpp ARGB graphics with cell-to-pixel surface binding (`TUI_SetSurface`), Audio/MIDI widgets removed, cell-space click hit-testing fix, and added `TUI_Label`, `TUI_StatusBar`, `TUI_MenuBar`, `TUI_MenuPopup`, `TUI_Checkbox`, `TUI_NumberSpinner`, and `TUI_TextInput`.
+- [`source/Input.bi`](../source/Input.bi) / [`source/Input.bm`](../source/Input.bm) — Unified keyboard, mouse, controller, window, and drag-and-drop (`Input_HasDroppedFiles`, `Input_GetDroppedFileCount`, `Input_GetDroppedFile`) input polling.
+- [`source/EditorUI.bi`](../source/EditorUI.bi) / [`source/EditorUI.bm`](../source/EditorUI.bm) — Editor layout, empty-state starfield + cached ANSI logo (`ANSIPrint.bi`/`.bm`), and modal dialogs.
 
-Each bit represents one pixel: `0` encodes background and `1` encodes foreground. VGA fonts are always 8 bits wide, so each byte stores one scanline row. For `'A'` in a typical 8×16 font:
+---
 
-```text
-00000000b  byte  0
-00000000b  byte  1
-00000000b  byte  2
-00010000b  byte  3
-00111000b  byte  4
-01101100b  byte  5
-11000110b  byte  6
-11000110b  byte  7
-11111110b  byte  8
-11000110b  byte  9
-11000110b  byte 10
-11000110b  byte 11
-11000110b  byte 12
-00000000b  byte 13
-00000000b  byte 14
-00000000b  byte 15
-```
+## PSF1 File Format
 
-A full 256-glyph font bitmap is `256 * fontHeight` bytes (`256 * 16 = 4096` bytes for 8×16 fonts). The starting offset of a character (0-based) is `codePoint * fontHeight`.
-
-### PSF1 File Format
-
-The PSF1 ([PC Screen Font](https://en.wikipedia.org/wiki/PC_Screen_Font)) files produced by `bin2psf` and `VGAFontEditor` consist of a 4-byte header followed by the raw 256-glyph bitmap:
+The PSF1 ([PC Screen Font](https://en.wikipedia.org/wiki/PC_Screen_Font)) files written by `BitmapFont_SavePSF1` consist of a 4-byte header followed by the raw 256-glyph MSB-first bitmap (`256 * glyphH` bytes):
 
 ```text
 +--------------------------------------------+
@@ -118,42 +143,10 @@ The PSF1 ([PC Screen Font](https://en.wikipedia.org/wiki/PC_Screen_Font)) files 
 +--------------------------------------------+
 | PSF1_MAGIC1 0x04 (1 byte)                  |
 +--------------------------------------------+
-| MODE (1 byte; set to 0)                    |
+| MODE        0x00 (1 byte; no Unicode map)  |
 +--------------------------------------------+
-| FONT HEIGHT (1 byte)                       |
+| FONT HEIGHT 1..255 (1 byte)                |
 +--------------------------------------------+
-| CHAR 1 SCAN LINE 1 (1 byte)                |
-| CHAR 1 SCAN LINE 2 (1 byte)                |
-| CHAR 1 SCAN LINE 3 (1 byte)                |
-| CHAR 1 SCAN LINE 4 (1 byte)                |
-| CHAR 1 SCAN LINE 5 (1 byte)                |
-|                    ..                      |
-|                    ..                      |
-|                    ..                      |
-| CHAR 1 SCAN LINE <FONT HEIGHT>  (1 byte)   |
-+--------------------------------------------+
-| CHAR 2 SCAN LINE 1 (1 byte)                |
-| CHAR 2 SCAN LINE 2 (1 byte)                |
-| CHAR 2 SCAN LINE 3 (1 byte)                |
-| CHAR 2 SCAN LINE 4 (1 byte)                |
-| CHAR 2 SCAN LINE 5 (1 byte)                |
-|                    ..                      |
-|                    ..                      |
-|                    ..                      |
-| CHAR 2 SCAN LINE <FONT HEIGHT>  (1 byte)   |
-+--------------------------------------------+
-|                    ..                      |
-|                    ..                      |
-|                    ..                      |
-+--------------------------------------------+
-| CHAR 256 SCAN LINE 1 (1 byte)              |
-| CHAR 256 SCAN LINE 2 (1 byte)              |
-| CHAR 256 SCAN LINE 3 (1 byte)              |
-| CHAR 256 SCAN LINE 4 (1 byte)              |
-| CHAR 256 SCAN LINE 5 (1 byte)              |
-|                    ..                      |
-|                    ..                      |
-|                    ..                      |
-| CHAR 256 SCAN LINE <FONT HEIGHT>  (1 byte) |
+| 256 glyphs * FONT HEIGHT bytes (MSB-first) |
 +--------------------------------------------+
 ```
