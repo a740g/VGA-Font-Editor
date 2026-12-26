@@ -17,6 +17,7 @@ Test_SurfaceCoordConversion
 Test_CellSpaceClickHitTest
 Test_ModalFocusTrapping
 Test_ContextHelpPriority
+Test_DisabledMenuAndControls
 
 TEST_END_ALL
 
@@ -198,6 +199,53 @@ SUB Test_ContextHelpPriority ()
     TEST_CHECK __TUI.hasNavFocus, "moving mouse without clicking preserves keyboard focus"
     TUI_End
 
+    _FREEIMAGE surf
+    TEST_CASE_END
+END SUB
+
+''' @brief Verifies disabled menu items cannot be selected/clicked and disabled buttons do not steal previous help.
+SUB Test_DisabledMenuAndControls ()
+    SHARED __TUI AS __TUI_Context
+    TEST_CASE_BEGIN "Disabled menu items and control help isolation"
+
+    DIM surf AS LONG: surf = _NEWIMAGE(320, 240, 32)
+    TEST_REQUIRE surf < _INVALID_IMAGE, "create surface"
+    IF TEST_ABORTED THEN
+        TEST_CASE_END
+        EXIT SUB
+    END IF
+
+    TUI_SetSurface surf, 16, 0, 0
+    TUI_Begin
+
+    ' Verify disabled button does not overwrite or attach help to previous enabled widget
+    __TUI.widgetCount = 1
+    __TUI.hotId = 1
+    __TUI.lastWidgetDisabled = _FALSE
+    DIM dummyBtn AS _BYTE: dummyBtn = TUI_ButtonEx(1, 1, 10, "Disabled", _TRUE)
+    TUI_SetLastControlHelp "Should not attach"
+    TEST_CHECK __TUI.lastWidgetDisabled, "disabled button sets lastWidgetDisabled"
+    TEST_CHECK LEN(TUI_GetHelp) = 0, "disabled control help is ignored"
+
+    ' Verify TUI_MenuPopupEx skips disabled item 1 and selects first enabled item (3), and rejects click on disabled item 1
+    DIM items(1 TO 3) AS STRING
+    items(1) = "Disabled One"
+    items(2) = "-"
+    items(3) = "Enabled Item"
+    DIM sel AS LONG: sel = 1
+    DIM mask AS _UNSIGNED LONG: mask = _SHL(1~&, 0) ' disable item 1
+
+    __TUI.mouseClickedL = _TRUE
+    Vector2f_Set 4, 3, __TUI.mousePos ' inside row 3 (item 1)
+    DIM res AS LONG: res = TUI_MenuPopupEx(2, 2, items(), 3, sel, mask)
+    TEST_CHECK res = 0, "clicking disabled menu item returns 0"
+    TEST_CHECK sel = 3, "selection skips disabled item and separator to item 3"
+    TEST_CHECK __TUI.menuOpen, "menuOpen flag set while popup active"
+
+    ' Shortcut must yield while menuOpen is active
+    TEST_CHECK_FALSE TUI_Shortcut(TUI_KEY_F1, TUI_MOD_NONE), "shortcut gated while menu open"
+
+    TUI_End
     _FREEIMAGE surf
     TEST_CASE_END
 END SUB

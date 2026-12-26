@@ -68,6 +68,41 @@ CONST TUI_THEME_DATA_FG~& = &HFF6CE5FF~&
 CONST TUI_SCRUB_COOLOFF_SECS# = 0.08#
 CONST __TUI_GLYPH_CORNER_BR = CHR$(217) ' Single bottom-right corner
 
+' Modifier bitmask flags for TUI_Shortcut
+CONST TUI_MOD_NONE& = 0&
+CONST TUI_MOD_CTRL& = 1&
+CONST TUI_MOD_SHIFT& = 2&
+CONST TUI_MOD_ALT& = 4&
+
+' Common key codes re-exported so TUI callers never need Input.bi
+CONST TUI_KEY_ESC& = _KEY_ESC
+CONST TUI_KEY_ENTER& = _KEY_ENTER
+CONST TUI_KEY_SPACE& = _ASC_SPACE
+CONST TUI_KEY_TAB& = _KEY_TAB
+CONST TUI_KEY_BACKSPACE& = _KEY_BACKSPACE
+CONST TUI_KEY_DELETE& = _KEY_DELETE
+CONST TUI_KEY_INSERT& = _KEY_INSERT
+CONST TUI_KEY_HOME& = _KEY_HOME
+CONST TUI_KEY_END& = _KEY_END
+CONST TUI_KEY_PAGEUP& = _KEY_PAGEUP
+CONST TUI_KEY_PAGEDOWN& = _KEY_PAGEDOWN
+CONST TUI_KEY_LEFT& = _KEY_LEFT
+CONST TUI_KEY_RIGHT& = _KEY_RIGHT
+CONST TUI_KEY_UP& = _KEY_UP
+CONST TUI_KEY_DOWN& = _KEY_DOWN
+CONST TUI_KEY_F1& = _KEY_F1
+CONST TUI_KEY_F2& = _KEY_F2
+CONST TUI_KEY_F3& = _KEY_F3
+CONST TUI_KEY_F4& = _KEY_F4
+CONST TUI_KEY_F5& = _KEY_F5
+CONST TUI_KEY_F6& = _KEY_F6
+CONST TUI_KEY_F7& = _KEY_F7
+CONST TUI_KEY_F8& = _KEY_F8
+CONST TUI_KEY_F9& = _KEY_F9
+CONST TUI_KEY_F10& = _KEY_F10
+CONST TUI_KEY_F11& = _KEY_F11
+CONST TUI_KEY_F12& = _KEY_F12
+
 TYPE __TUI_Context
     initialized AS _BYTE
     inFrame AS _BYTE
@@ -107,6 +142,8 @@ TYPE __TUI_Context
     textInputActive AS _BYTE ' True when a TUI_TextInput widget is focused this frame
     activeTextInputId AS LONG ' Widget ID of focused text input (0 = none)
     hotMenuIdx AS LONG ' Currently hovered 1-based menu bar item (0 = none)
+    menuOpen AS _BYTE ' True when a menu popup is currently open
+    lastWidgetDisabled AS _BYTE ' True when the previous widget returned early as disabled
     helpText AS STRING ' Context-sensitive status help for hovered/focused control
     helpPriority AS LONG ' 0 = none, 1 = focused, 2 = hovered/explicit
     wheelAccumProgress AS DOUBLE ' Sub-step wheel accumulator for TUI_ProgressBar
@@ -184,6 +221,48 @@ DECLARE FUNCTION TUI_GetHelp () AS STRING
 ''' @brief Returns the 1-based menu bar title index currently hovered by the mouse, or 0 if none.
 ''' @return Hovered menu bar title index (0 when none).
 DECLARE FUNCTION TUI_GetMenuBarHover () AS LONG
+
+''' @brief Reports whether the host window requested closing this frame.
+''' @return _TRUE if close was requested, otherwise _FALSE.
+DECLARE FUNCTION TUI_WindowShouldClose () AS _BYTE
+
+''' @brief Reports whether one or more files were dropped onto the window this frame.
+''' @return _TRUE if dropped files are available, otherwise _FALSE.
+''' @note Call _ACCEPTFILEDROP once after creating the graphics screen.
+DECLARE FUNCTION TUI_HasDroppedFiles () AS _BYTE
+
+''' @brief Returns the number of files dropped onto the window this frame.
+''' @return Dropped file count (0 when none).
+DECLARE FUNCTION TUI_GetDroppedFileCount () AS LONG
+
+''' @brief Returns a dropped file path by 1-based index for the current frame.
+''' @param index 1-based index (1..TUI_GetDroppedFileCount).
+''' @return Dropped file path string, or empty string if out of bounds.
+DECLARE FUNCTION TUI_GetDroppedFile (index AS LONG) AS STRING
+
+''' @brief Checks and consumes a modal cancel input (Escape key or gamepad Back/B).
+''' @return _TRUE if the active modal should close this frame, otherwise _FALSE.
+DECLARE FUNCTION TUI_ModalCancelled () AS _BYTE
+
+''' @brief Checks and consumes a keyboard shortcut when no modal, menu popup, or text input holds focus.
+''' @param keyCode ASCII character code (case-insensitive for letters) or TUI_KEY_* constant.
+''' @param modMask Bitwise OR of TUI_MOD_CTRL, TUI_MOD_SHIFT, and TUI_MOD_ALT (TUI_MOD_NONE for unmodified).
+''' @return _TRUE if the shortcut matched and was consumed, otherwise _FALSE.
+DECLARE FUNCTION TUI_Shortcut (keyCode AS LONG, modMask AS LONG) AS _BYTE
+
+''' @brief Declares an interactive pixel-coordinate canvas region routed through TUI modal/menu gating.
+''' @param px Left pixel X coordinate of the canvas.
+''' @param py Top pixel Y coordinate of the canvas.
+''' @param pw Width in pixels.
+''' @param ph Height in pixels.
+''' @param outLocalX Receives cursor X relative to px (clamped only when hovered).
+''' @param outLocalY Receives cursor Y relative to py (clamped only when hovered).
+''' @param outPressedL _TRUE if left mouse button was pressed inside the canvas this frame.
+''' @param outDownL _TRUE while left mouse button is held down (even after leaving the canvas).
+''' @param outPressedR _TRUE if right mouse button was pressed inside the canvas this frame.
+''' @param outDownR _TRUE while right mouse button is held down (even after leaving the canvas).
+''' @return _TRUE when the mouse cursor is hovering the canvas and input is not blocked by a modal or menu.
+DECLARE FUNCTION TUI_Canvas (px AS LONG, py AS LONG, pw AS LONG, ph AS LONG, outLocalX AS LONG, outLocalY AS LONG, outPressedL AS _BYTE, outDownL AS _BYTE, outPressedR AS _BYTE, outDownR AS _BYTE) AS _BYTE
 
 ''' @brief Renders a 3D tab bar where clicking or activating a tab selects it, with per-tab disabled mask support.
 ''' @param x Character column of top-left corner of first tab.
@@ -337,6 +416,16 @@ DECLARE SUB TUI_StatusBar (y AS LONG, cols AS LONG, leftText AS STRING, rightTex
 ''' @param outTitleCols() 1-based output array receiving starting column for each menu title.
 ''' @return _TRUE if openIdx changed this frame, _FALSE otherwise.
 DECLARE FUNCTION TUI_MenuBar (y AS LONG, cols AS LONG, titles() AS STRING, titleCount AS LONG, openIdx AS LONG, rightText AS STRING, outTitleCols() AS LONG) AS _BYTE
+
+''' @brief Renders a drop-down popup menu with disabled-item support and returns the chosen 1-based item index.
+''' @param x Left character column of popup box.
+''' @param y Top character row of popup box.
+''' @param items() 1-based array of item strings ("-" draws a horizontal separator).
+''' @param itemCount Number of entries in items().
+''' @param selectedIdx In/Out: 1-based highlighted item index.
+''' @param disabledMask Bitmask where bit (i - 1) is 1 if item i is disabled (grayed out and non-selectable).
+''' @return 1-based chosen item index, 0 if still open, or -1 if dismissed by clicking outside or Escape.
+DECLARE FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS LONG, selectedIdx AS LONG, disabledMask AS _UNSIGNED LONG) AS LONG
 
 ''' @brief Renders a drop-down popup menu and returns the chosen 1-based item index.
 ''' @param x Left character column of popup box.

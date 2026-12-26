@@ -73,24 +73,30 @@ Pass `/?` or `-?` to display syntax help, or drag and drop any supported font or
 
 | Control | Action |
 | --- | --- |
-| `F1` / `Ctrl+O` | Open font file |
-| `F2` / `Ctrl+N` | Create new font (presets `8×8`, `8×14`, `8×16`, or custom width/height) |
-| `F3` | Import bitmap atlas image (with live grid/bg/threshold preview) |
-| `F4` | Browse fonts in `fonts/` |
+| `Ctrl+N` | Create new font (presets `8×8`, `8×14`, `8×16`, or `3×4..32×64`) |
+| `Ctrl+O` | Open font file |
+| `Ctrl+B` | Browse fonts in `fonts/` |
+| `Ctrl+I` | Import bitmap atlas image (with live grid/bg/threshold preview) |
+| `Ctrl+Shift+I` | Import system/bitmap font via `_LOADFONT` |
+| `Ctrl+S` / `Ctrl+Shift+S` | Save PSF1 / Save PSF1 As (explicit conversion dialog if non-conforming) |
+| `Ctrl+E` | Export lossless atlas (`PNG`, `BMP`, `GIF`, `QOI`, `TGA`, `WEBP`) |
+| `Ctrl+R` | Convert / resize active font (`8 × 4..64`) |
+| `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) | Undo / Redo (64-step history; 1 entry per drag stroke) |
+| `Ctrl+X` / `Ctrl+C` / `Ctrl+V` | Cut / copy / paste glyph |
+| `Ctrl+Q` | Quit editor |
+| `F1` | Help -> About |
 | `F5` | Full-screen text preview (`1×`/`2×`/`3×`, smooth toggle) |
-| `F9` / `Ctrl+S` | Save PSF1 (prompts explicit crop/pad or resample dialog if non-conforming) |
-| `File -> Export Atlas Image...` | Export lossless atlas (`PNG`, `BMP`, `GIF`, `QOI`, `TGA`, `WEBP`) |
-| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo (64-step history; 1 entry per drag stroke) |
 | Left / Right drag | Paint pixel ON / OFF |
 | Arrow keys / `Space` | Move pixel cursor / toggle pixel |
+| `Shift+Arrows` | Shift glyph left / right / up / down |
+| `[` / `]` | Previous / next glyph |
 | `Delete` / `Insert` | Clear / fill glyph |
-| `X` / `C` / `P` | Cut / copy / paste glyph |
 | `H` / `V` / `I` | Flip horizontal / flip vertical / invert glyph |
-| `A` / `W` | Draw horizontal / vertical line through cursor |
-| `Home` / `End` / `PgUp` / `PgDn` | Shift glyph left / right / up / down |
+| `Shift+H` / `Shift+V` | Draw horizontal / vertical line through cursor |
+| `1` / `2` / `3` | Live preview scale (`1×`/`2×`/`3×`) |
 | `Tab` / `Shift+Tab` | Cycle focus across UI controls |
 | `Alt+Enter` | Toggle fullscreen |
-| `Esc` | Close active menu/dialog, or quit editor |
+| `Esc` | Close active menu, dialog, or text input |
 
 ## Library & Technical Documentation
 

@@ -17,8 +17,8 @@ $VERSIONINFO:OriginalFilename='VGAFontEditor.exe'
 $VERSIONINFO:ProductName='VGA Font Editor'
 $VERSIONINFO:Web='https://github.com/a740g'
 $VERSIONINFO:Comments='https://github.com/a740g'
-$VERSIONINFO:FILEVERSION#=5,1,1,0
-$VERSIONINFO:PRODUCTVERSION#=5,1,1,0
+$VERSIONINFO:FILEVERSION#=5,2,0,0
+$VERSIONINFO:PRODUCTVERSION#=5,2,0,0
 $EXEICON:'./VGAFontEditor.ico'
 
 $RESIZE:SMOOTH
@@ -65,21 +65,19 @@ DIM AS _BYTE shouldQuit, strokeStart, frameModified, strokeModified, prevPaintin
 DIM AS LONG actionCode
 
 DO
-    Input_Update
+    TUI_Begin
 
-    IF Input_WindowShouldClose THEN
+    IF TUI_WindowShouldClose THEN
         IF __Ed_ConfirmDiscardOrQuit THEN shouldQuit = _TRUE
     END IF
 
     ' Handle drag-and-drop file import (opens first dropped file)
-    IF Input_HasDroppedFiles THEN
-        DIM droppedPath AS STRING: droppedPath = Input_GetDroppedFile(1)
+    IF TUI_HasDroppedFiles THEN
+        DIM droppedPath AS STRING: droppedPath = TUI_GetDroppedFile(1)
         IF LEN(droppedPath) > 0 _ANDALSO _FILEEXISTS(droppedPath) THEN
             __Ed_OpenPathInteractive droppedPath
         END IF
     END IF
-
-    TUI_Begin
 
     actionCode = EDITOR_ACT_NONE
     strokeStart = _FALSE
@@ -123,8 +121,8 @@ DO
         __Ed_HandleModalConfirm modalConfirm
     END IF
 
-    ' Handle keyboard shortcuts when no modal, popup menu, or text input owns input
-    IF actionCode = EDITOR_ACT_NONE _ANDALSO __Ed_State.modalId = EDITOR_MODAL_NONE _ANDALSO __Ed_State.openMenu = 0 _ANDALSO NOT TUI_IsTextInputActive THEN
+    ' Handle keyboard shortcuts through TUI (automatically gated on modal/menu/text focus)
+    IF actionCode = EDITOR_ACT_NONE THEN
         actionCode = __Ed_PollShortcuts
     END IF
 
@@ -547,73 +545,78 @@ SUB __Ed_OpenBrowser ()
     __Ed_State.modalId = EDITOR_MODAL_BROWSER
 END SUB
 
-''' @brief Polls single-key and Ctrl/F-key shortcuts when no modal, menu, or text field is active.
+''' @brief Polls standard keyboard shortcuts through TUI_Shortcut.
 ''' @return Action code (EDITOR_ACT_*), or EDITOR_ACT_NONE.
 FUNCTION __Ed_PollShortcuts () AS LONG
     SHARED __Ed_State AS Editor_State
 
-    DIM k AS LONG: k = Input_PeekKeyboardKey
-    IF k = 0 THEN EXIT FUNCTION
+    ' Global application shortcuts
+    IF TUI_Shortcut(ASC("N"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_NEW: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("O"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_OPEN: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("B"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_BROWSE: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("I"), TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_IMPORT_FONT: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("I"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_IMPORT_ATLAS: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("Q"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_QUIT: EXIT FUNCTION
+    IF TUI_Shortcut(TUI_KEY_F1, TUI_MOD_NONE) THEN __Ed_PollShortcuts = EDITOR_ACT_ABOUT: EXIT FUNCTION
 
-    DIM act AS LONG: act = EDITOR_ACT_NONE
-    DIM ctrl AS _BYTE: ctrl = Input_IsCtrlDown
+    IF NOT __Ed_State.activeFont.isValid THEN EXIT FUNCTION
 
-    IF k = INPUT_KEY_F1 _ORELSE k = 15 _ORELSE (ctrl _ANDALSO (k = INPUT_KEY_LOWER_O _ORELSE k = INPUT_KEY_UPPER_O)) THEN
-        act = EDITOR_ACT_OPEN
-    ELSEIF k = INPUT_KEY_F2 _ORELSE k = 14 _ORELSE (ctrl _ANDALSO (k = INPUT_KEY_LOWER_N _ORELSE k = INPUT_KEY_UPPER_N)) THEN
-        act = EDITOR_ACT_NEW
-    ELSEIF k = INPUT_KEY_F3 THEN
-        act = EDITOR_ACT_IMPORT_ATLAS
-    ELSEIF k = INPUT_KEY_F4 THEN
-        act = EDITOR_ACT_BROWSE
-    ELSEIF k = INPUT_KEY_F5 THEN
-        act = EDITOR_ACT_PREVIEW
-    ELSEIF k = INPUT_KEY_F9 _ORELSE k = 19 _ORELSE (ctrl _ANDALSO (k = INPUT_KEY_LOWER_S _ORELSE k = INPUT_KEY_UPPER_S)) THEN
-        act = EDITOR_ACT_SAVE_PSF1
-    ELSEIF k = 26 _ORELSE (ctrl _ANDALSO (k = INPUT_KEY_LOWER_Z _ORELSE k = INPUT_KEY_UPPER_Z)) THEN
-        act = EDITOR_ACT_UNDO
-    ELSEIF k = 25 _ORELSE (ctrl _ANDALSO (k = INPUT_KEY_LOWER_Y _ORELSE k = INPUT_KEY_UPPER_Y)) THEN
-        act = EDITOR_ACT_REDO
-    ELSEIF k = INPUT_KEY_ESCAPE THEN
-        act = EDITOR_ACT_QUIT
-    ELSEIF __Ed_State.activeFont.isValid THEN
-        SELECT CASE k
-            CASE INPUT_KEY_LEFT
-                __Ed_State.cursorX = (__Ed_State.cursorX + __Ed_State.activeFont.glyphW - 1) MOD __Ed_State.activeFont.glyphW
-            CASE INPUT_KEY_RIGHT
-                __Ed_State.cursorX = (__Ed_State.cursorX + 1) MOD __Ed_State.activeFont.glyphW
-            CASE INPUT_KEY_UP
-                __Ed_State.cursorY = (__Ed_State.cursorY + __Ed_State.activeFont.glyphH - 1) MOD __Ed_State.activeFont.glyphH
-            CASE INPUT_KEY_DOWN
-                __Ed_State.cursorY = (__Ed_State.cursorY + 1) MOD __Ed_State.activeFont.glyphH
-            CASE INPUT_KEY_SPACE
-                BitmapFont_SetGlyphPixel __Ed_State.activeFont, __Ed_State.selectedGlyph, __Ed_State.cursorX, __Ed_State.cursorY, NOT BitmapFont_GetGlyphPixel(__Ed_State.activeFont, __Ed_State.selectedGlyph, __Ed_State.cursorX, __Ed_State.cursorY)
-                __Ed_State.isDirty = _TRUE
-                __Ed_PushUndoSnapshot
-                __Ed_UpdateWindowTitle
-            CASE INPUT_KEY_DELETE: act = EDITOR_ACT_CLEAR
-            CASE INPUT_KEY_INSERT: act = EDITOR_ACT_FILL
-            CASE INPUT_KEY_LOWER_X, INPUT_KEY_UPPER_X: act = EDITOR_ACT_CUT
-            CASE INPUT_KEY_LOWER_C, INPUT_KEY_UPPER_C: act = EDITOR_ACT_COPY
-            CASE INPUT_KEY_LOWER_P, INPUT_KEY_UPPER_P: act = EDITOR_ACT_PASTE
-            CASE INPUT_KEY_LOWER_H, INPUT_KEY_UPPER_H: act = EDITOR_ACT_FLIP_H
-            CASE INPUT_KEY_LOWER_V, INPUT_KEY_UPPER_V: act = EDITOR_ACT_FLIP_V
-            CASE INPUT_KEY_LOWER_I, INPUT_KEY_UPPER_I: act = EDITOR_ACT_INVERT
-            CASE INPUT_KEY_LOWER_A, INPUT_KEY_UPPER_A: act = EDITOR_ACT_LINE_H
-            CASE INPUT_KEY_LOWER_W, INPUT_KEY_UPPER_W: act = EDITOR_ACT_LINE_V
-            CASE INPUT_KEY_HOME: act = EDITOR_ACT_SHIFT_L
-            CASE INPUT_KEY_END: act = EDITOR_ACT_SHIFT_R
-            CASE INPUT_KEY_PAGEUP: act = EDITOR_ACT_SHIFT_U
-            CASE INPUT_KEY_PAGEDOWN: act = EDITOR_ACT_SHIFT_D
-            CASE ELSE
-                EXIT FUNCTION
-        END SELECT
-    ELSE
-        EXIT FUNCTION
+    ' Font-active standard shortcuts
+    IF TUI_Shortcut(ASC("S"), TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_SAVE_PSF1_AS: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("S"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_SAVE_PSF1: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("E"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_EXPORT_ATLAS: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("R"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_RESIZE_CANVAS: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("Z"), TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_REDO: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("Z"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_UNDO: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("Y"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_REDO: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("X"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_CUT: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("C"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_COPY: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("V"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_PASTE: EXIT FUNCTION
+    IF TUI_Shortcut(TUI_KEY_F5, TUI_MOD_NONE) THEN __Ed_PollShortcuts = EDITOR_ACT_PREVIEW: EXIT FUNCTION
+
+    ' Shift+Arrow shifts active glyph; Shift+H/V draw guide lines
+    IF TUI_Shortcut(TUI_KEY_LEFT, TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_SHIFT_L: EXIT FUNCTION
+    IF TUI_Shortcut(TUI_KEY_RIGHT, TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_SHIFT_R: EXIT FUNCTION
+    IF TUI_Shortcut(TUI_KEY_UP, TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_SHIFT_U: EXIT FUNCTION
+    IF TUI_Shortcut(TUI_KEY_DOWN, TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_SHIFT_D: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("H"), TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_LINE_H: EXIT FUNCTION
+    IF TUI_Shortcut(ASC("V"), TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_LINE_V: EXIT FUNCTION
+
+    ' Unmodified glyph editing & preview controls
+    IF TUI_Shortcut(TUI_KEY_LEFT, TUI_MOD_NONE) THEN
+        __Ed_State.cursorX = (__Ed_State.cursorX + __Ed_State.activeFont.glyphW - 1) MOD __Ed_State.activeFont.glyphW
+    ELSEIF TUI_Shortcut(TUI_KEY_RIGHT, TUI_MOD_NONE) THEN
+        __Ed_State.cursorX = (__Ed_State.cursorX + 1) MOD __Ed_State.activeFont.glyphW
+    ELSEIF TUI_Shortcut(TUI_KEY_UP, TUI_MOD_NONE) THEN
+        __Ed_State.cursorY = (__Ed_State.cursorY + __Ed_State.activeFont.glyphH - 1) MOD __Ed_State.activeFont.glyphH
+    ELSEIF TUI_Shortcut(TUI_KEY_DOWN, TUI_MOD_NONE) THEN
+        __Ed_State.cursorY = (__Ed_State.cursorY + 1) MOD __Ed_State.activeFont.glyphH
+    ELSEIF TUI_Shortcut(TUI_KEY_SPACE, TUI_MOD_NONE) THEN
+        BitmapFont_SetGlyphPixel __Ed_State.activeFont, __Ed_State.selectedGlyph, __Ed_State.cursorX, __Ed_State.cursorY, NOT BitmapFont_GetGlyphPixel(__Ed_State.activeFont, __Ed_State.selectedGlyph, __Ed_State.cursorX, __Ed_State.cursorY)
+        __Ed_State.isDirty = _TRUE
+        __Ed_PushUndoSnapshot
+        __Ed_UpdateWindowTitle
+    ELSEIF TUI_Shortcut(TUI_KEY_DELETE, TUI_MOD_NONE) THEN
+        __Ed_PollShortcuts = EDITOR_ACT_CLEAR
+    ELSEIF TUI_Shortcut(TUI_KEY_INSERT, TUI_MOD_NONE) THEN
+        __Ed_PollShortcuts = EDITOR_ACT_FILL
+    ELSEIF TUI_Shortcut(ASC("H"), TUI_MOD_NONE) THEN
+        __Ed_PollShortcuts = EDITOR_ACT_FLIP_H
+    ELSEIF TUI_Shortcut(ASC("V"), TUI_MOD_NONE) THEN
+        __Ed_PollShortcuts = EDITOR_ACT_FLIP_V
+    ELSEIF TUI_Shortcut(ASC("I"), TUI_MOD_NONE) THEN
+        __Ed_PollShortcuts = EDITOR_ACT_INVERT
+    ELSEIF TUI_Shortcut(ASC("1"), TUI_MOD_NONE) THEN
+        __Ed_State.previewScale = 1
+    ELSEIF TUI_Shortcut(ASC("2"), TUI_MOD_NONE) THEN
+        __Ed_State.previewScale = 2
+    ELSEIF TUI_Shortcut(ASC("3"), TUI_MOD_NONE) THEN
+        __Ed_State.previewScale = 3
+    ELSEIF TUI_Shortcut(ASC("["), TUI_MOD_NONE) THEN
+        __Ed_State.selectedGlyph = (__Ed_State.selectedGlyph + 255) AND 255
+    ELSEIF TUI_Shortcut(ASC("]"), TUI_MOD_NONE) THEN
+        __Ed_State.selectedGlyph = (__Ed_State.selectedGlyph + 1) AND 255
     END IF
-
-    Input_ConsumeKeyboardKey
-    __Ed_PollShortcuts = act
 END FUNCTION
 
 ''' @brief Dispatches a chosen editor action code against application state and BitmapFont.

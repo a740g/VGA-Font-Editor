@@ -769,7 +769,7 @@ END SUB
 ''' @param text Short single-line explanation shown in the status bar.
 SUB TUI_SetLastControlHelp (text AS STRING)
     SHARED __TUI AS __TUI_Context
-    IF LEN(text) = 0 _ORELSE __TUI.widgetCount < 1 THEN EXIT SUB
+    IF LEN(text) = 0 _ORELSE __TUI.widgetCount < 1 _ORELSE __TUI.lastWidgetDisabled THEN EXIT SUB
     IF __TUI_IsInputBlockedByModal THEN EXIT SUB
 
     IF __TUI.hotId = __TUI.widgetCount _ORELSE __TUI.activeTextInputId = __TUI.widgetCount THEN
@@ -795,6 +795,128 @@ FUNCTION TUI_GetMenuBarHover () AS LONG
     TUI_GetMenuBarHover = __TUI.hotMenuIdx
 END FUNCTION
 
+''' @brief Reports whether the host window requested closing this frame.
+''' @return _TRUE if close was requested, otherwise _FALSE.
+FUNCTION TUI_WindowShouldClose () AS _BYTE
+    TUI_WindowShouldClose = Input_WindowShouldClose
+END FUNCTION
+
+''' @brief Reports whether one or more files were dropped onto the window this frame.
+''' @return _TRUE if dropped files are available, otherwise _FALSE.
+''' @note Call _ACCEPTFILEDROP once after creating the graphics screen.
+FUNCTION TUI_HasDroppedFiles () AS _BYTE
+    TUI_HasDroppedFiles = Input_HasDroppedFiles
+END FUNCTION
+
+''' @brief Returns the number of files dropped onto the window this frame.
+''' @return Dropped file count (0 when none).
+FUNCTION TUI_GetDroppedFileCount () AS LONG
+    TUI_GetDroppedFileCount = Input_GetDroppedFileCount
+END FUNCTION
+
+''' @brief Returns a dropped file path by 1-based index for the current frame.
+''' @param index 1-based index (1..TUI_GetDroppedFileCount).
+''' @return Dropped file path string, or empty string if out of bounds.
+FUNCTION TUI_GetDroppedFile (index AS LONG) AS STRING
+    TUI_GetDroppedFile = Input_GetDroppedFile(index)
+END FUNCTION
+
+''' @brief Checks and consumes a modal cancel input (Escape key or gamepad Back/B).
+''' @return _TRUE if the active modal should close this frame, otherwise _FALSE.
+FUNCTION TUI_ModalCancelled () AS _BYTE
+    IF Input_NavCancel THEN
+        Input_ConsumeKeyboardKey
+        TUI_ModalCancelled = _TRUE
+    END IF
+END FUNCTION
+
+''' @brief Checks and consumes a keyboard shortcut when no modal, menu popup, or text input holds focus.
+''' @param keyCode ASCII character code (case-insensitive for letters) or TUI_KEY_* constant.
+''' @param modMask Bitwise OR of TUI_MOD_CTRL, TUI_MOD_SHIFT, and TUI_MOD_ALT (TUI_MOD_NONE for unmodified).
+''' @return _TRUE if the shortcut matched and was consumed, otherwise _FALSE.
+FUNCTION TUI_Shortcut (keyCode AS LONG, modMask AS LONG) AS _BYTE
+    SHARED __TUI AS __TUI_Context
+    IF __TUI.modalActive _ORELSE __TUI.textInputActive _ORELSE __TUI.menuOpen THEN EXIT FUNCTION
+
+    DIM k AS LONG: k = Input_PeekKeyboardKey
+    IF k = 0 THEN EXIT FUNCTION
+
+    DIM wantCtrl AS _BYTE: wantCtrl = (modMask AND TUI_MOD_CTRL) <> 0
+    DIM wantShift AS _BYTE: wantShift = (modMask AND TUI_MOD_SHIFT) <> 0
+    DIM wantAlt AS _BYTE: wantAlt = (modMask AND TUI_MOD_ALT) <> 0
+
+    IF Input_IsCtrlDown <> wantCtrl THEN EXIT FUNCTION
+    IF Input_IsShiftDown <> wantShift THEN EXIT FUNCTION
+    IF Input_IsAltDown <> wantAlt THEN EXIT FUNCTION
+
+    DIM matched AS _BYTE
+    IF keyCode >= ASC("A") _ANDALSO keyCode <= ASC("Z") THEN
+        DIM upperK AS LONG: upperK = keyCode
+        DIM lowerK AS LONG: lowerK = keyCode + 32
+        DIM ctrlK AS LONG: ctrlK = keyCode - ASC("A") + 1
+        IF k = upperK _ORELSE k = lowerK _ORELSE (wantCtrl _ANDALSO k = ctrlK) THEN
+            matched = _TRUE
+        END IF
+    ELSEIF keyCode >= ASC("a") _ANDALSO keyCode <= ASC("z") THEN
+        DIM upperK2 AS LONG: upperK2 = keyCode - 32
+        DIM lowerK2 AS LONG: lowerK2 = keyCode
+        DIM ctrlK2 AS LONG: ctrlK2 = keyCode - ASC("a") + 1
+        IF k = upperK2 _ORELSE k = lowerK2 _ORELSE (wantCtrl _ANDALSO k = ctrlK2) THEN
+            matched = _TRUE
+        END IF
+    ELSEIF k = keyCode THEN
+        matched = _TRUE
+    END IF
+
+    IF matched THEN
+        Input_ConsumeKeyboardKey
+        TUI_Shortcut = _TRUE
+    END IF
+END FUNCTION
+
+''' @brief Declares an interactive pixel-coordinate canvas region routed through TUI modal/menu gating.
+''' @param px Left pixel X coordinate of the canvas.
+''' @param py Top pixel Y coordinate of the canvas.
+''' @param pw Width in pixels.
+''' @param ph Height in pixels.
+''' @param outLocalX Receives cursor X relative to px (clamped only when hovered).
+''' @param outLocalY Receives cursor Y relative to py (clamped only when hovered).
+''' @param outPressedL _TRUE if left mouse button was pressed inside the canvas this frame.
+''' @param outDownL _TRUE while left mouse button is held down (even after leaving the canvas).
+''' @param outPressedR _TRUE if right mouse button was pressed inside the canvas this frame.
+''' @param outDownR _TRUE while right mouse button is held down (even after leaving the canvas).
+''' @return _TRUE when the mouse cursor is hovering the canvas and input is not blocked by a modal or menu.
+FUNCTION TUI_Canvas (px AS LONG, py AS LONG, pw AS LONG, ph AS LONG, outLocalX AS LONG, outLocalY AS LONG, outPressedL AS _BYTE, outDownL AS _BYTE, outPressedR AS _BYTE, outDownR AS _BYTE) AS _BYTE
+    SHARED __TUI AS __TUI_Context
+    outLocalX = -1
+    outLocalY = -1
+    outPressedL = _FALSE
+    outPressedR = _FALSE
+    outDownL = _FALSE
+    outDownR = _FALSE
+
+    __TUI.widgetCount = __TUI.widgetCount + 1
+    __TUI.lastWidgetDisabled = _FALSE
+    DIM thisId AS LONG: thisId = __TUI.widgetCount
+
+    IF __TUI_IsInputBlockedByModal _ORELSE __TUI.menuOpen THEN EXIT FUNCTION
+
+    outDownL = Input_IsMouseButtonDown(INPUT_MOUSE_BUTTON_LEFT)
+    outDownR = Input_IsMouseButtonDown(INPUT_MOUSE_BUTTON_RIGHT)
+
+    DIM mx AS LONG: mx = INT(Input_GetMouseX)
+    DIM my AS LONG: my = INT(Input_GetMouseY)
+    IF mx >= px _ANDALSO mx < px + pw _ANDALSO my >= py _ANDALSO my < py + ph THEN
+        __TUI.hotId = thisId
+        outLocalX = mx - px
+        outLocalY = my - py
+        outPressedL = __TUI.mousePressedL
+        outPressedR = __TUI.mousePressedR
+        IF outPressedL _ORELSE outPressedR THEN TUI_ClearTextInputFocus
+        TUI_Canvas = _TRUE
+    END IF
+END FUNCTION
+
 ''' @brief Internal helper rendering text at 1-based cell coordinates with the bound UI font and background fill.
 ''' @param cellX 1-based character column.
 ''' @param cellY 1-based character row.
@@ -817,6 +939,8 @@ SUB TUI_Begin ()
         __TUI_EnsureSurfaceDefaults
     END IF
 
+    Input_Update
+
     __TUI_EnsureSurfaceDefaults
     __TUI.savedDest = _DEST
     IF __TUI.targetImg <> _INVALID_IMAGE THEN
@@ -834,6 +958,8 @@ SUB TUI_Begin ()
     __TUI.modalLastWidgetId = 0
     __TUI.textInputActive = _FALSE
     __TUI.hotMenuIdx = 0
+    __TUI.menuOpen = _FALSE
+    __TUI.lastWidgetDisabled = _FALSE
     __TUI.helpText = _STR_EMPTY
     __TUI.helpPriority = 0
 
@@ -875,7 +1001,7 @@ SUB TUI_Begin ()
     __TUI.navNext = _FALSE
     __TUI.navPrev = _FALSE
 
-    IF k = INPUT_KEY_TAB THEN
+    IF k = INPUT_KEY_TAB _ANDALSO NOT Input_IsCtrlDown THEN
         Input_ConsumeKeyboardKey
         IF Input_IsShiftDown THEN
             __TUI.navPrev = _TRUE
@@ -1167,10 +1293,12 @@ FUNCTION TUI_ButtonEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isDisabl
     SHARED __TUI AS __TUI_Context
 
     IF isDisabled THEN
+        __TUI.lastWidgetDisabled = _TRUE
         __TUI_DrawButton x, y, w, text, _FALSE, _FALSE, TUI_THEME_SURFACE_BG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG
         EXIT FUNCTION
     END IF
 
+    __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
     DIM isClicked AS _BYTE
@@ -1251,10 +1379,12 @@ FUNCTION TUI_ToggleButtonColorEx (x AS LONG, y AS LONG, w AS LONG, text AS STRIN
     SHARED __TUI AS __TUI_Context
 
     IF isDisabled THEN
+        __TUI.lastWidgetDisabled = _TRUE
         __TUI_DrawButton x, y, w, text, isToggled, _FALSE, TUI_THEME_SURFACE_BG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG
         EXIT FUNCTION
     END IF
 
+    __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
     DIM isClicked AS _BYTE
@@ -2503,57 +2633,95 @@ FUNCTION TUI_MenuBar (y AS LONG, cols AS LONG, titles() AS STRING, titleCount AS
         END IF
     END IF
 
+    ' Allow Left/Right arrow cycling across open menus when no modal owns input
+    IF openIdx > 0 _ANDALSO NOT __TUI.modalActive THEN
+        DIM mbKey AS LONG: mbKey = Input_PeekKeyboardKey
+        IF mbKey = INPUT_KEY_LEFT THEN
+            openIdx = openIdx - 1
+            IF openIdx < 1 THEN openIdx = titleCount
+            Input_ConsumeKeyboardKey
+        ELSEIF mbKey = INPUT_KEY_RIGHT THEN
+            openIdx = openIdx + 1
+            IF openIdx > titleCount THEN openIdx = 1
+            Input_ConsumeKeyboardKey
+        END IF
+    END IF
+
+    __TUI.menuOpen = (openIdx > 0)
     COLOR origFg, origBg
     TUI_MenuBar = (openIdx <> prevOpen)
 END FUNCTION
 
-''' @brief Renders a drop-down popup menu and returns the chosen 1-based item index.
+''' @brief Renders a drop-down popup menu with disabled-item support and returns the chosen 1-based item index.
 ''' @param x Left character column of popup box.
 ''' @param y Top character row of popup box.
 ''' @param items() 1-based array of item strings ("-" draws a horizontal separator).
 ''' @param itemCount Number of entries in items().
 ''' @param selectedIdx In/Out: 1-based highlighted item index.
+''' @param disabledMask Bitmask where bit (i - 1) is 1 if item i is disabled (grayed out and non-selectable).
 ''' @return 1-based chosen item index, 0 if still open, or -1 if dismissed by clicking outside or Escape.
-FUNCTION TUI_MenuPopup (x AS LONG, y AS LONG, items() AS STRING, itemCount AS LONG, selectedIdx AS LONG) AS LONG
+FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS LONG, selectedIdx AS LONG, disabledMask AS _UNSIGNED LONG) AS LONG
     SHARED __TUI AS __TUI_Context
     IF itemCount < 1 THEN
-        TUI_MenuPopup = -1
+        TUI_MenuPopupEx = -1
         EXIT FUNCTION
     END IF
 
+    __TUI.menuOpen = _TRUE
     DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
     DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
 
-    DIM AS LONG i, maxW, boxW, boxH, rowY
-    maxW = 8
+    DIM AS LONG i, maxW, boxW, boxH, rowY, tries
+    DIM isItemDisabled AS _BYTE
+    DIM hasEnabled AS _BYTE
     FOR i = 1 TO itemCount
         IF LEN(items(i)) > maxW THEN maxW = LEN(items(i))
+        IF items(i) <> "-" _ANDALSO (disabledMask AND _SHL(1~&, i - 1)) = 0 THEN hasEnabled = _TRUE
     NEXT i
+    IF maxW < 8 THEN maxW = 8
     boxW = maxW + 4
     boxH = itemCount + 2
+
+    ' Ensure initial selection sits on an enabled non-separator item
+    IF hasEnabled THEN
+        IF selectedIdx < 1 _ORELSE selectedIdx > itemCount _ORELSE items(selectedIdx) = "-" _ORELSE (disabledMask AND _SHL(1~&, selectedIdx - 1)) <> 0 THEN
+            FOR i = 1 TO itemCount
+                IF items(i) <> "-" _ANDALSO (disabledMask AND _SHL(1~&, i - 1)) = 0 THEN
+                    selectedIdx = i
+                    EXIT FOR
+                END IF
+            NEXT i
+        END IF
+    ELSE
+        selectedIdx = 0
+    END IF
 
     ' Keyboard handling while popup is open
     DIM k AS LONG: k = Input_PeekKeyboardKey
     IF k = INPUT_KEY_ESCAPE THEN
         Input_ConsumeKeyboardKey
-        TUI_MenuPopup = -1
+        TUI_MenuPopupEx = -1
         EXIT FUNCTION
-    ELSEIF k = INPUT_KEY_UP THEN
+    ELSEIF hasEnabled _ANDALSO k = INPUT_KEY_UP THEN
         Input_ConsumeKeyboardKey
+        tries = 0
         DO
             selectedIdx = selectedIdx - 1
             IF selectedIdx < 1 THEN selectedIdx = itemCount
-        LOOP WHILE items(selectedIdx) = "-"
-    ELSEIF k = INPUT_KEY_DOWN THEN
+            tries = tries + 1
+        LOOP WHILE tries <= itemCount _ANDALSO (items(selectedIdx) = "-" _ORELSE (disabledMask AND _SHL(1~&, selectedIdx - 1)) <> 0)
+    ELSEIF hasEnabled _ANDALSO k = INPUT_KEY_DOWN THEN
         Input_ConsumeKeyboardKey
+        tries = 0
         DO
             selectedIdx = selectedIdx + 1
             IF selectedIdx > itemCount THEN selectedIdx = 1
-        LOOP WHILE items(selectedIdx) = "-"
-    ELSEIF k = INPUT_KEY_ENTER THEN
+            tries = tries + 1
+        LOOP WHILE tries <= itemCount _ANDALSO (items(selectedIdx) = "-" _ORELSE (disabledMask AND _SHL(1~&, selectedIdx - 1)) <> 0)
+    ELSEIF hasEnabled _ANDALSO k = INPUT_KEY_ENTER THEN
         Input_ConsumeKeyboardKey
-        IF selectedIdx >= 1 _ANDALSO selectedIdx <= itemCount _ANDALSO items(selectedIdx) <> "-" THEN
-            TUI_MenuPopup = selectedIdx
+        IF selectedIdx >= 1 _ANDALSO selectedIdx <= itemCount _ANDALSO items(selectedIdx) <> "-" _ANDALSO (disabledMask AND _SHL(1~&, selectedIdx - 1)) = 0 THEN
+            TUI_MenuPopupEx = selectedIdx
             EXIT FUNCTION
         END IF
     END IF
@@ -2574,13 +2742,18 @@ FUNCTION TUI_MenuPopup (x AS LONG, y AS LONG, items() AS STRING, itemCount AS LO
             COLOR TUI_THEME_BORDER_HI, TUI_THEME_CHROME_BG
             __TUI_PrintAt x, rowY, CHR$(195) + STRING$(boxW - 2, __TUI_GLYPH_HLINE) + CHR$(180)
         ELSE
+            isItemDisabled = ((disabledMask AND _SHL(1~&, i - 1)) <> 0)
             Bounds2f_Set x + 1, rowY, x + boxW - 1.001!, rowY + 0.999!, b
             isHover = Bounds2f_ContainsPoint(b, __TUI.mousePos)
             IF isHover THEN
-                selectedIdx = i
-                IF __TUI.mouseClickedL THEN
-                    result = i
-                    TUI_ConsumeClick
+                IF isItemDisabled THEN
+                    IF __TUI.mouseClickedL THEN TUI_ConsumeClick
+                ELSE
+                    selectedIdx = i
+                    IF __TUI.mouseClickedL THEN
+                        result = i
+                        TUI_ConsumeClick
+                    END IF
                 END IF
             END IF
 
@@ -2589,7 +2762,9 @@ FUNCTION TUI_MenuPopup (x AS LONG, y AS LONG, items() AS STRING, itemCount AS LO
             __TUI_PrintAt x + boxW - 1, rowY, __TUI_GLYPH_VLINE
 
             itemText = " " + items(i) + SPACE$(boxW - 3 - LEN(items(i)))
-            IF selectedIdx = i THEN
+            IF isItemDisabled THEN
+                COLOR TUI_THEME_MUTED_ON_CHROME_FG, TUI_THEME_CHROME_BG
+            ELSEIF selectedIdx = i THEN
                 COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_ACTIVE_ACCENT
             ELSE
                 COLOR TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_CHROME_BG
@@ -2607,7 +2782,18 @@ FUNCTION TUI_MenuPopup (x AS LONG, y AS LONG, items() AS STRING, itemCount AS LO
     END IF
 
     COLOR origFg, origBg
-    TUI_MenuPopup = result
+    TUI_MenuPopupEx = result
+END FUNCTION
+
+''' @brief Renders a drop-down popup menu and returns the chosen 1-based item index.
+''' @param x Left character column of popup box.
+''' @param y Top character row of popup box.
+''' @param items() 1-based array of item strings ("-" draws a horizontal separator).
+''' @param itemCount Number of entries in items().
+''' @param selectedIdx In/Out: 1-based highlighted item index.
+''' @return 1-based chosen item index, 0 if still open, or -1 if dismissed by clicking outside or Escape.
+FUNCTION TUI_MenuPopup (x AS LONG, y AS LONG, items() AS STRING, itemCount AS LONG, selectedIdx AS LONG) AS LONG
+    TUI_MenuPopup = TUI_MenuPopupEx(x, y, items(), itemCount, selectedIdx, 0~&)
 END FUNCTION
 
 ''' @brief Renders a single-line checkbox toggle "[x] text".
@@ -2627,12 +2813,14 @@ FUNCTION TUI_Checkbox (x AS LONG, y AS LONG, text AS STRING, isChecked AS _BYTE,
     DIM fullText AS STRING: fullText = markStr + text
 
     IF isDisabled THEN
+        __TUI.lastWidgetDisabled = _TRUE
         COLOR TUI_THEME_MUTED_FG, TUI_THEME_SURFACE_BG
         __TUI_PrintAt x, y, fullText
         COLOR origFg, origBg
         EXIT FUNCTION
     END IF
 
+    __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
     DIM toggled AS _BYTE
@@ -2698,6 +2886,7 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, label AS STRING, curVal AS LON
     DIM newVal AS LONG: newVal = _CLAMP(curVal, minVal, maxVal)
     DIM curX AS LONG: curX = x
 
+    __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
 
@@ -2785,6 +2974,7 @@ FUNCTION TUI_TextInput (x AS LONG, y AS LONG, w AS LONG, text AS STRING, maxLen 
 
     IF w < 2 THEN EXIT FUNCTION
 
+    __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
     DIM modified AS _BYTE

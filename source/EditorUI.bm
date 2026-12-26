@@ -8,7 +8,6 @@ $INCLUDEONCE
 '$INCLUDE:'EditorUI.bi'
 '$INCLUDE:'ANSIPrint.bi'
 '$INCLUDE:'BitmapFont.bi'
-'$INCLUDE:'Input.bi'
 '$INCLUDE:'Math.bi'
 '$INCLUDE:'Pathname.bi'
 '$INCLUDE:'TUI.bi'
@@ -109,21 +108,21 @@ FUNCTION EditorUI_DrawEmptyState (edState AS Editor_State, stars() AS Editor_Sta
     END IF
 
     ' Dark backdrop strip behind quick-action buttons
-    LINE (TUI_CellToPixelX(38) - 8, TUI_CellToPixelY(35) - 6)-(TUI_CellToPixelX(124) + 8, TUI_CellToPixelY(42) + 8), &HFF141920~&, BF
-    TUI_PanelEx 38, 35, 86, 8, "Get Started", _FALSE, _FALSE
+    LINE (TUI_CellToPixelX(35) - 8, TUI_CellToPixelY(35) - 6)-(TUI_CellToPixelX(127) + 8, TUI_CellToPixelY(42) + 8), &HFF141920~&, BF
+    TUI_PanelEx 35, 35, 92, 8, "Get Started", _FALSE, _FALSE
 
     DIM act AS LONG: act = EDITOR_ACT_NONE
-    IF TUI_Button(41, 37, 19, "F1 Load Font") THEN act = EDITOR_ACT_OPEN
-    TUI_SetLastControlHelp "Open a PSF1/PSF2, TTF/OTF, BDF/PCF, raw VGA ROM dump, or atlas image (F1)."
-    IF TUI_Button(61, 37, 19, "F2 New Font") THEN act = EDITOR_ACT_NEW
-    TUI_SetLastControlHelp "Create a blank or CP437-seeded 256-glyph font (F2)."
-    IF TUI_Button(81, 37, 19, "F3 Import Atlas") THEN act = EDITOR_ACT_IMPORT_ATLAS
-    TUI_SetLastControlHelp "Import a 16x16 or 32x8 bitmap font atlas image with live preview (F3)."
-    IF TUI_Button(101, 37, 20, "F4 Browse Fonts") THEN act = EDITOR_ACT_BROWSE
-    TUI_SetLastControlHelp "Browse and open bundled fonts from the fonts/ folder (F4)."
+    IF TUI_Button(37, 37, 21, "Open (Ctrl+O)") THEN act = EDITOR_ACT_OPEN
+    TUI_SetLastControlHelp "Open a PSF1/PSF2, TTF/OTF, BDF/PCF, raw VGA ROM dump, or atlas image (Ctrl+O)."
+    IF TUI_Button(59, 37, 21, "New (Ctrl+N)") THEN act = EDITOR_ACT_NEW
+    TUI_SetLastControlHelp "Create a blank or CP437-seeded 256-glyph font (Ctrl+N)."
+    IF TUI_Button(81, 37, 21, "Atlas (Ctrl+I)") THEN act = EDITOR_ACT_IMPORT_ATLAS
+    TUI_SetLastControlHelp "Import a 16x16 or 32x8 bitmap font atlas image with live preview (Ctrl+I)."
+    IF TUI_Button(103, 37, 22, "Browse (Ctrl+B)") THEN act = EDITOR_ACT_BROWSE
+    TUI_SetLastControlHelp "Browse and open bundled fonts from the fonts/ folder (Ctrl+B)."
 
     DIM hint AS STRING: hint = "Drag & drop any PSF, TTF, BDF, PCF, raw VGA ROM dump, or atlas image onto this window."
-    TUI_Label 39, 41, 84, SPACE$((84 - LEN(hint)) \ 2) + hint, TUI_THEME_MUTED_ON_CHROME_FG, TUI_THEME_SURFACE_BG
+    TUI_Label 37, 41, 88, SPACE$((88 - LEN(hint)) \ 2) + hint, TUI_THEME_MUTED_ON_CHROME_FG, TUI_THEME_SURFACE_BG
 
     EditorUI_DrawEmptyState = act
 END FUNCTION
@@ -173,64 +172,86 @@ FUNCTION EditorUI_DrawMenuBar (edState AS Editor_State) AS LONG
         EXIT FUNCTION
     END IF
 
+    DIM hasFont AS _BYTE: hasFont = edState.activeFont.isValid
+    DIM canUndo AS _BYTE: canUndo = (hasFont _ANDALSO edState.undoPos > 1)
+    DIM canRedo AS _BYTE: canRedo = (hasFont _ANDALSO edState.undoPos < edState.undoCount)
+    DIM canPaste AS _BYTE: canPaste = (hasFont _ANDALSO edState.glyphClipboardW = edState.activeFont.glyphW _ANDALSO edState.glyphClipboardH = edState.activeFont.glyphH)
+
     DIM items(1 TO 12) AS STRING
     DIM itemHelps(1 TO 12) AS STRING
+    DIM disabledMask AS _UNSIGNED LONG
     DIM count AS LONG
     SELECT CASE edState.openMenu
         CASE EDITOR_MENU_FILE
-            items(1) = "New Font...           F2": itemHelps(1) = "Create a new 256-glyph font (3x4..32x64)."
-            items(2) = "Open Font...          F1": itemHelps(2) = "Open a font file or atlas image from disk."
-            items(3) = "Browse fonts/...      F4": itemHelps(3) = "Browse bundled font files under fonts/."
+            items(1) = "New Font...             Ctrl+N": itemHelps(1) = "Create a new 256-glyph font (3x4..32x64)."
+            items(2) = "Open Font...            Ctrl+O": itemHelps(2) = "Open a font file or atlas image from disk."
+            items(3) = "Browse fonts/...        Ctrl+B": itemHelps(3) = "Browse bundled font files under fonts/."
             items(4) = "-"
-            items(5) = "Import Atlas...       F3": itemHelps(5) = "Import a bitmap font atlas with grid/background controls."
-            items(6) = "Import System Font...   ": itemHelps(6) = "Import a PSF/BDF/PCF/TTF/OTF font via _LOADFONT."
+            items(5) = "Import Atlas...         Ctrl+I": itemHelps(5) = "Import a bitmap font atlas with grid/background controls."
+            items(6) = "Import Font...    Ctrl+Shift+I": itemHelps(6) = "Import a PSF/BDF/PCF/TTF/OTF font via _LOADFONT."
             items(7) = "-"
-            items(8) = "Save PSF1             F9": itemHelps(8) = "Save active font as PSF1 (mode 0, no Unicode table)."
-            items(9) = "Save PSF1 As...         ": itemHelps(9) = "Choose a new file path and save as PSF1."
-            items(10) = "Export Atlas Image...   ": itemHelps(10) = "Export all 256 glyphs as lossless PNG/BMP/GIF/QOI/TGA/WEBP."
+            items(8) = "Save PSF1               Ctrl+S": itemHelps(8) = "Save active font as PSF1 (mode 0, no Unicode table)."
+            items(9) = "Save PSF1 As...   Ctrl+Shift+S": itemHelps(9) = "Choose a new file path and save as PSF1."
+            items(10) = "Export Atlas...         Ctrl+E": itemHelps(10) = "Export all 256 glyphs as lossless PNG/BMP/GIF/QOI/TGA/WEBP."
             items(11) = "-"
-            items(12) = "Quit                 Esc": itemHelps(12) = "Exit VGA Font Editor (prompts if unsaved changes exist)."
+            items(12) = "Quit                    Ctrl+Q": itemHelps(12) = "Exit VGA Font Editor (prompts if unsaved changes exist)."
+            IF NOT hasFont THEN
+                disabledMask = _SHL(1~&, 7) OR _SHL(1~&, 8) OR _SHL(1~&, 9)
+            END IF
             count = 12
         CASE EDITOR_MENU_EDIT
-            items(1) = "Undo              Ctrl+Z": itemHelps(1) = "Revert the previous edit or paint stroke."
-            items(2) = "Redo              Ctrl+Y": itemHelps(2) = "Reapply a previously undone edit."
+            items(1) = "Undo                    Ctrl+Z": itemHelps(1) = "Revert the previous edit or paint stroke."
+            items(2) = "Redo                    Ctrl+Y": itemHelps(2) = "Reapply a previously undone edit."
             items(3) = "-"
-            items(4) = "Cut Glyph              X": itemHelps(4) = "Copy the active glyph to the clipboard and clear it."
-            items(5) = "Copy Glyph             C": itemHelps(5) = "Copy the active glyph bitmap to the clipboard."
-            items(6) = "Paste Glyph            P": itemHelps(6) = "Replace the active glyph with the clipboard bitmap."
+            items(4) = "Cut Glyph               Ctrl+X": itemHelps(4) = "Copy the active glyph to the clipboard and clear it."
+            items(5) = "Copy Glyph              Ctrl+C": itemHelps(5) = "Copy the active glyph bitmap to the clipboard."
+            items(6) = "Paste Glyph             Ctrl+V": itemHelps(6) = "Replace the active glyph with the clipboard bitmap."
             items(7) = "-"
-            items(8) = "Clear Glyph          Del": itemHelps(8) = "Turn off all pixels in the active glyph."
-            items(9) = "Fill Glyph           Ins": itemHelps(9) = "Turn on all pixels in the active glyph."
-            items(10) = "Invert Glyph           I": itemHelps(10) = "Swap all ON and OFF pixels in the active glyph."
-            items(11) = "Built-in CP437 Glyph    ": itemHelps(11) = "Load QB64-PE's matching built-in CP437 glyph into this slot."
+            items(8) = "Clear Glyph                Del": itemHelps(8) = "Turn off all pixels in the active glyph."
+            items(9) = "Fill Glyph                 Ins": itemHelps(9) = "Turn on all pixels in the active glyph."
+            items(10) = "Invert Glyph                 I": itemHelps(10) = "Swap all ON and OFF pixels in the active glyph."
+            items(11) = "Built-in CP437 Glyph          ": itemHelps(11) = "Load QB64-PE's matching built-in CP437 glyph into this slot."
+            IF NOT canUndo THEN disabledMask = disabledMask OR _SHL(1~&, 0)
+            IF NOT canRedo THEN disabledMask = disabledMask OR _SHL(1~&, 1)
+            IF NOT hasFont THEN
+                disabledMask = disabledMask OR _SHL(1~&, 3) OR _SHL(1~&, 4) OR _SHL(1~&, 5) OR _SHL(1~&, 7) OR _SHL(1~&, 8) OR _SHL(1~&, 9) OR _SHL(1~&, 10)
+            ELSEIF NOT canPaste THEN
+                disabledMask = disabledMask OR _SHL(1~&, 5)
+            END IF
             count = 11
         CASE EDITOR_MENU_VIEW
-            items(1) = "Full-Screen Preview   F5": itemHelps(1) = "Open the large sample text preview window."
+            items(1) = "Full-Screen Preview         F5": itemHelps(1) = "Open the large sample text preview window."
             items(2) = "-"
-            items(3) = "Scale 1x                ": itemHelps(3) = "Render live preview at native 1x pixel size."
-            items(4) = "Scale 2x                ": itemHelps(4) = "Render live preview at 2x pixel scale."
-            items(5) = "Scale 3x                ": itemHelps(5) = "Render live preview at 3x pixel scale."
-            items(6) = "Toggle Smooth Scaling   ": itemHelps(6) = "Toggle bilinear smoothing (_SMOOTH) in live preview."
+            items(3) = "Scale 1x                     1": itemHelps(3) = "Render live preview at native 1x pixel size."
+            items(4) = "Scale 2x                     2": itemHelps(4) = "Render live preview at 2x pixel scale."
+            items(5) = "Scale 3x                     3": itemHelps(5) = "Render live preview at 3x pixel scale."
+            items(6) = "Toggle Smooth Scaling         ": itemHelps(6) = "Toggle bilinear smoothing (_SMOOTH) in live preview."
+            IF NOT hasFont THEN
+                disabledMask = _SHL(1~&, 0) OR _SHL(1~&, 2) OR _SHL(1~&, 3) OR _SHL(1~&, 4) OR _SHL(1~&, 5)
+            END IF
             count = 6
         CASE EDITOR_MENU_FONT
-            items(1) = "Flip Horizontal        H": itemHelps(1) = "Mirror the active glyph left-to-right."
-            items(2) = "Flip Vertical          V": itemHelps(2) = "Mirror the active glyph top-to-bottom."
+            items(1) = "Flip Horizontal              H": itemHelps(1) = "Mirror the active glyph left-to-right."
+            items(2) = "Flip Vertical                V": itemHelps(2) = "Mirror the active glyph top-to-bottom."
             items(3) = "-"
-            items(4) = "Shift Left          Home": itemHelps(4) = "Shift the active glyph left by 1 pixel."
-            items(5) = "Shift Right          End": itemHelps(5) = "Shift the active glyph right by 1 pixel."
-            items(6) = "Shift Up            PgUp": itemHelps(6) = "Shift the active glyph up by 1 pixel."
-            items(7) = "Shift Down          PgDn": itemHelps(7) = "Shift the active glyph down by 1 pixel."
+            items(4) = "Shift Left          Shift+Left": itemHelps(4) = "Shift the active glyph left by 1 pixel."
+            items(5) = "Shift Right        Shift+Right": itemHelps(5) = "Shift the active glyph right by 1 pixel."
+            items(6) = "Shift Up              Shift+Up": itemHelps(6) = "Shift the active glyph up by 1 pixel."
+            items(7) = "Shift Down          Shift+Down": itemHelps(7) = "Shift the active glyph down by 1 pixel."
             items(8) = "-"
-            items(9) = "Convert / Resize...     ": itemHelps(9) = "Crop/pad or resample the active font to 8 x 4..64."
+            items(9) = "Convert / Resize...     Ctrl+R": itemHelps(9) = "Crop/pad or resample the active font to 8 x 4..64."
+            IF NOT hasFont THEN
+                disabledMask = _SHL(1~&, 0) OR _SHL(1~&, 1) OR _SHL(1~&, 3) OR _SHL(1~&, 4) OR _SHL(1~&, 5) OR _SHL(1~&, 6) OR _SHL(1~&, 8)
+            END IF
             count = 9
         CASE EDITOR_MENU_HELP
-            items(1) = "About VGA Font Editor...": itemHelps(1) = "Show version info, supported formats, and ANSI logo."
+            items(1) = "About VGA Font Editor...    F1": itemHelps(1) = "Show version info, supported formats, and ANSI logo."
             count = 1
     END SELECT
 
-    DIM choice AS LONG: choice = TUI_MenuPopup(titleCols(edState.openMenu), 2, items(), count, edState.menuSelIdx)
+    DIM choice AS LONG: choice = TUI_MenuPopupEx(titleCols(edState.openMenu), 2, items(), count, edState.menuSelIdx, disabledMask)
     IF choice = 0 _ANDALSO edState.menuSelIdx >= 1 _ANDALSO edState.menuSelIdx <= count THEN
-        IF items(edState.menuSelIdx) <> "-" THEN
+        IF items(edState.menuSelIdx) <> "-" _ANDALSO (disabledMask AND _SHL(1~&, edState.menuSelIdx - 1)) = 0 THEN
             TUI_SetHelp itemHelps(edState.menuSelIdx)
         END IF
     END IF
@@ -318,28 +339,23 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
     TUI_Panel 115, 2, 46, 26, "Tools", _FALSE
     TUI_Panel 115, 28, 46, 17, "Live Preview", _FALSE
 
-    DIM mx AS LONG: mx = INT(Input_GetMouseX)
-    DIM my AS LONG: my = INT(Input_GetMouseY)
-    DIM canInteract AS _BYTE: canInteract = (edState.modalId = EDITOR_MODAL_NONE _ANDALSO edState.openMenu = 0)
-
     ' --- Left Top: 16x16 Glyph Sheet ---
     DIM AS LONG cellW, cellH, gridX, gridY
+    DIM AS LONG localX, localY
+    DIM AS _BYTE pressedL, downL, pressedR, downR
     DIM hoverGlyph AS LONG: hoverGlyph = -1
     EditorUI_DrawGlyphSheet edState.activeFont, TUI_CellToPixelX(2) + 4, TUI_CellToPixelY(3), 56 * 8, 29 * 16, TUI_THEME_TEXT_BRIGHT_FG, &HFF0D1117~&, edState.selectedGlyph, -1, cellW, cellH, gridX, gridY
 
-    IF canInteract _ANDALSO cellW > 0 _ANDALSO cellH > 0 THEN
-        IF mx >= gridX _ANDALSO mx < gridX + 16 * cellW _ANDALSO my >= gridY _ANDALSO my < gridY + 16 * cellH THEN
-            DIM gc AS LONG: gc = (mx - gridX) \ cellW
-            DIM gr AS LONG: gr = (my - gridY) \ cellH
+    IF cellW > 0 _ANDALSO cellH > 0 THEN
+        IF TUI_Canvas(gridX, gridY, 16 * cellW, 16 * cellH, localX, localY, pressedL, downL, pressedR, downR) THEN
+            DIM gc AS LONG: gc = localX \ cellW
+            DIM gr AS LONG: gr = localY \ cellH
             hoverGlyph = gr * 16 + gc
             LINE (gridX + gc * cellW - 1, gridY + gr * cellH - 1)-(gridX + (gc + 1) * cellW - 2, gridY + (gr + 1) * cellH - 2), TUI_THEME_FILL_HOVER, B
             DIM hovChar AS STRING: hovChar = _STR_EMPTY
             IF hoverGlyph >= 32 _ANDALSO hoverGlyph <= 126 THEN hovChar = " '" + CHR$(hoverGlyph) + "'"
-            TUI_SetHelp "Glyph #" + _TRIM$(STR$(hoverGlyph)) + " (0x" + RIGHT$("0" + HEX$(hoverGlyph), 2) + ")" + hovChar + " - Click to select for editing."
-            IF Input_WasMouseButtonPressed(INPUT_MOUSE_BUTTON_LEFT) THEN
-                edState.selectedGlyph = hoverGlyph
-                TUI_ClearTextInputFocus
-            END IF
+            TUI_SetLastControlHelp "Glyph #" + _TRIM$(STR$(hoverGlyph)) + " (0x" + RIGHT$("0" + HEX$(hoverGlyph), 2) + ")" + hovChar + " - Click to select for editing."
+            IF pressedL THEN edState.selectedGlyph = hoverGlyph
         END IF
     END IF
 
@@ -440,25 +456,24 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
         LINE (px0, py0)-(px0 + pixSize - 1, py0 + pixSize - 1), TUI_THEME_DATA_FG, B
     END IF
 
-    ' Continuous LMB/RMB drag painting
-    DIM insideCanvas AS _BYTE: insideCanvas = (mx >= edX _ANDALSO mx < edX + drawW _ANDALSO my >= edY _ANDALSO my < edY + drawH)
-    IF canInteract _ANDALSO insideCanvas THEN
-        DIM hovX AS LONG: hovX = (mx - edX) \ pixSize
-        DIM hovY AS LONG: hovY = (my - edY) \ pixSize
+    ' Continuous LMB/RMB drag painting via TUI_Canvas
+    DIM AS LONG edLocalX, edLocalY
+    DIM AS _BYTE edPressedL, edDownL, edPressedR, edDownR
+    IF TUI_Canvas(edX, edY, drawW, drawH, edLocalX, edLocalY, edPressedL, edDownL, edPressedR, edDownR) THEN
+        DIM hovX AS LONG: hovX = edLocalX \ pixSize
+        DIM hovY AS LONG: hovY = edLocalY \ pixSize
         edState.cursorX = hovX
         edState.cursorY = hovY
-        TUI_SetHelp "Pixel (" + _TRIM$(STR$(hovX)) + ", " + _TRIM$(STR$(hovY)) + ") - LMB drag: draw ON, RMB drag: erase OFF, Arrows+Space: toggle."
+        TUI_SetLastControlHelp "Pixel (" + _TRIM$(STR$(hovX)) + ", " + _TRIM$(STR$(hovY)) + ") - LMB drag: draw ON, RMB drag: erase OFF, Arrows+Space: toggle."
 
-        IF Input_WasMouseButtonPressed(INPUT_MOUSE_BUTTON_LEFT) THEN
+        IF edPressedL THEN
             edState.isPaintingStroke = _TRUE
             edState.strokeButton = 1
             outStrokeStart = _TRUE
-            TUI_ClearTextInputFocus
-        ELSEIF Input_WasMouseButtonPressed(INPUT_MOUSE_BUTTON_RIGHT) THEN
+        ELSEIF edPressedR THEN
             edState.isPaintingStroke = _TRUE
             edState.strokeButton = 2
             outStrokeStart = _TRUE
-            TUI_ClearTextInputFocus
         END IF
 
         IF edState.isPaintingStroke THEN
@@ -471,9 +486,9 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
     END IF
 
     IF edState.isPaintingStroke THEN
-        IF edState.strokeButton = 1 _ANDALSO NOT Input_IsMouseButtonDown(INPUT_MOUSE_BUTTON_LEFT) THEN
+        IF edState.strokeButton = 1 _ANDALSO NOT edDownL THEN
             edState.isPaintingStroke = _FALSE
-        ELSEIF edState.strokeButton = 2 _ANDALSO NOT Input_IsMouseButtonDown(INPUT_MOUSE_BUTTON_RIGHT) THEN
+        ELSEIF edState.strokeButton = 2 _ANDALSO NOT edDownR THEN
             edState.isPaintingStroke = _FALSE
         END IF
     END IF
@@ -497,8 +512,10 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
             BitmapFont_DrawGlyphEx edState.activeFont, edState.selectedGlyph, tX + tileCol * tW, tY + tileRow * tH, tW, tH, _DEST, TUI_THEME_TEXT_BRIGHT_FG, &HFF0D1117~&, _FALSE
         NEXT tileCol
     NEXT tileRow
-    IF canInteract _ANDALSO mx >= INT(tX) _ANDALSO mx < INT(tX + tW * 4!) _ANDALSO my >= INT(tY) _ANDALSO my < INT(tY + tH * 4!) THEN
-        TUI_SetHelp "4x4 tiled preview of the active glyph for checking seamless edges and spacing."
+    DIM AS LONG tlX, tlY
+    DIM AS _BYTE tlPL, tlDL, tlPR, tlDR
+    IF TUI_Canvas(INT(tX), INT(tY), INT(tW * 4!), INT(tH * 4!), tlX, tlY, tlPL, tlDL, tlPR, tlDR) THEN
+        TUI_SetLastControlHelp "4x4 tiled preview of the active glyph for checking seamless edges and spacing."
     END IF
 
     ' --- Right Top: Tools ---
@@ -515,29 +532,30 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
     TUI_SetLastControlHelp "Mirror the active glyph vertically (V)."
 
     IF TUI_Button(117, 9, 9, CHR$(17)) THEN act = EDITOR_ACT_SHIFT_L
-    TUI_SetLastControlHelp "Shift active glyph left 1 pixel (Home)."
+    TUI_SetLastControlHelp "Shift active glyph left 1 pixel (Shift+Left)."
     IF TUI_Button(127, 9, 9, CHR$(16)) THEN act = EDITOR_ACT_SHIFT_R
-    TUI_SetLastControlHelp "Shift active glyph right 1 pixel (End)."
+    TUI_SetLastControlHelp "Shift active glyph right 1 pixel (Shift+Right)."
     IF TUI_Button(138, 9, 9, CHR$(30)) THEN act = EDITOR_ACT_SHIFT_U
-    TUI_SetLastControlHelp "Shift active glyph up 1 pixel (PgUp)."
+    TUI_SetLastControlHelp "Shift active glyph up 1 pixel (Shift+Up)."
     IF TUI_Button(149, 9, 9, CHR$(31)) THEN act = EDITOR_ACT_SHIFT_D
-    TUI_SetLastControlHelp "Shift active glyph down 1 pixel (PgDn)."
+    TUI_SetLastControlHelp "Shift active glyph down 1 pixel (Shift+Down)."
 
     IF TUI_Button(117, 12, 20, "H-Line") THEN act = EDITOR_ACT_LINE_H
-    TUI_SetLastControlHelp "Draw a horizontal line through the cursor row (A)."
+    TUI_SetLastControlHelp "Draw a horizontal line through the cursor row (Shift+H)."
     IF TUI_Button(138, 12, 20, "V-Line") THEN act = EDITOR_ACT_LINE_V
-    TUI_SetLastControlHelp "Draw a vertical line through the cursor column (W)."
+    TUI_SetLastControlHelp "Draw a vertical line through the cursor column (Shift+V)."
 
+    DIM pasteDisabled AS _BYTE: pasteDisabled = (edState.glyphClipboardW <> gw _ORELSE edState.glyphClipboardH <> gh)
     IF TUI_Button(117, 15, 13, "Cut") THEN act = EDITOR_ACT_CUT
-    TUI_SetLastControlHelp "Copy active glyph to clipboard and clear it (X)."
+    TUI_SetLastControlHelp "Copy active glyph to clipboard and clear it (Ctrl+X)."
     IF TUI_Button(131, 15, 13, "Copy") THEN act = EDITOR_ACT_COPY
-    TUI_SetLastControlHelp "Copy active glyph bitmap to clipboard (C)."
-    IF TUI_Button(145, 15, 13, "Paste") THEN act = EDITOR_ACT_PASTE
-    TUI_SetLastControlHelp "Paste clipboard bitmap into active glyph (P)."
+    TUI_SetLastControlHelp "Copy active glyph bitmap to clipboard (Ctrl+C)."
+    IF TUI_ButtonEx(145, 15, 13, "Paste", pasteDisabled) THEN act = EDITOR_ACT_PASTE
+    TUI_SetLastControlHelp "Paste clipboard bitmap into active glyph (Ctrl+V)."
 
-    IF TUI_Button(117, 18, 20, "Undo") THEN act = EDITOR_ACT_UNDO
+    IF TUI_ButtonEx(117, 18, 20, "Undo", edState.undoPos <= 1) THEN act = EDITOR_ACT_UNDO
     TUI_SetLastControlHelp "Undo the last edit or paint stroke (Ctrl+Z)."
-    IF TUI_Button(138, 18, 20, "Redo") THEN act = EDITOR_ACT_REDO
+    IF TUI_ButtonEx(138, 18, 20, "Redo", edState.undoPos >= edState.undoCount) THEN act = EDITOR_ACT_REDO
     TUI_SetLastControlHelp "Redo the last undone edit (Ctrl+Y)."
 
     IF TUI_Checkbox(117, 22, "Wrap shift", edState.wrapShift, _FALSE) THEN edState.wrapShift = NOT edState.wrapShift
@@ -754,10 +772,7 @@ SUB __EditorUI_ModalNewFont (edState AS Editor_State, outConfirmCode AS _BYTE)
     TUI_SetLastControlHelp "Create the new font and open it in the editor."
     IF TUI_Button(MX + 26, MY + 14, 14, "Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Close this dialog without creating a font (Esc)."
-    IF Input_PeekKeyboardKey = INPUT_KEY_ESCAPE THEN
-        Input_ConsumeKeyboardKey
-        edState.modalId = EDITOR_MODAL_NONE
-    END IF
+    IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
     TUI_ModalEnd
 END SUB
@@ -872,10 +887,7 @@ SUB __EditorUI_ModalImportAtlas (edState AS Editor_State, outConfirmCode AS _BYT
     TUI_SetLastControlHelp "Load the previewed glyphs into the editor."
     IF TUI_Button(RX + 20, MY + 30, 18, "Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Cancel atlas import and close dialog (Esc)."
-    IF Input_PeekKeyboardKey = INPUT_KEY_ESCAPE THEN
-        Input_ConsumeKeyboardKey
-        edState.modalId = EDITOR_MODAL_NONE
-    END IF
+    IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
     TUI_ModalEnd
 END SUB
@@ -951,10 +963,7 @@ SUB __EditorUI_ModalImportLoadFont (edState AS Editor_State, outConfirmCode AS _
     TUI_SetLastControlHelp "Load the previewed 256 glyphs into the editor."
     IF TUI_Button(RX + 19, MY + 29, 17, "Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Cancel font import and close dialog (Esc)."
-    IF Input_PeekKeyboardKey = INPUT_KEY_ESCAPE THEN
-        Input_ConsumeKeyboardKey
-        edState.modalId = EDITOR_MODAL_NONE
-    END IF
+    IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
     TUI_ModalEnd
 END SUB
@@ -1040,10 +1049,7 @@ SUB __EditorUI_ModalExportPSF1Conv (edState AS Editor_State, outConfirmCode AS _
     TUI_SetLastControlHelp "Apply conversion and proceed with saving or resizing."
     IF TUI_Button(RX + 21, MY + 24, 17, "Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Cancel conversion and close dialog (Esc)."
-    IF Input_PeekKeyboardKey = INPUT_KEY_ESCAPE THEN
-        Input_ConsumeKeyboardKey
-        edState.modalId = EDITOR_MODAL_NONE
-    END IF
+    IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
     TUI_ModalEnd
 END SUB
@@ -1103,10 +1109,7 @@ SUB __EditorUI_ModalExportAtlas (edState AS Editor_State, outConfirmCode AS _BYT
     TUI_SetLastControlHelp "Choose output filename and save the atlas image."
     IF TUI_Button(MX + 36, MY + 19, 16, "Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Cancel atlas export and close dialog (Esc)."
-    IF Input_PeekKeyboardKey = INPUT_KEY_ESCAPE THEN
-        Input_ConsumeKeyboardKey
-        edState.modalId = EDITOR_MODAL_NONE
-    END IF
+    IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
     TUI_ModalEnd
 END SUB
@@ -1143,10 +1146,7 @@ SUB __EditorUI_ModalBrowser (edState AS Editor_State, browserFiles() AS STRING, 
     IF edState.browserCount > 0 _ANDALSO LEN(TUI_GetHelp) = 0 THEN
         TUI_SetHelp "Browse fonts/: use arrows, mouse wheel, or click to select a font file."
     END IF
-    IF Input_PeekKeyboardKey = INPUT_KEY_ESCAPE THEN
-        Input_ConsumeKeyboardKey
-        edState.modalId = EDITOR_MODAL_NONE
-    END IF
+    IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
     TUI_ModalEnd
 END SUB
@@ -1205,10 +1205,7 @@ SUB __EditorUI_ModalFullPreview (edState AS Editor_State)
     TUI_SetLastControlHelp "Toggle bilinear smoothing (_SMOOTH) on preview text."
     IF TUI_Button(MX + MW - 20, MY + MH - 5, 16, "Close") THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Close full-screen preview (Esc)."
-    IF Input_PeekKeyboardKey = INPUT_KEY_ESCAPE THEN
-        Input_ConsumeKeyboardKey
-        edState.modalId = EDITOR_MODAL_NONE
-    END IF
+    IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
     TUI_ModalEnd
 END SUB
@@ -1239,10 +1236,7 @@ SUB __EditorUI_ModalAbout (edState AS Editor_State)
     TUI_Label MX + 4, MY + 24, 68, "Exports: PSF1 (mode 0) & Lossless Atlas (PNG/BMP/GIF/QOI/TGA/WEBP)", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
     IF TUI_Button(MX + MW \ 2 - 8, MY + 27, 16, "Close") THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Close the About dialog (Esc)."
-    IF Input_PeekKeyboardKey = INPUT_KEY_ESCAPE THEN
-        Input_ConsumeKeyboardKey
-        edState.modalId = EDITOR_MODAL_NONE
-    END IF
+    IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
     TUI_ModalEnd
 END SUB
