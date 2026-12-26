@@ -127,7 +127,7 @@ DECLARE SUB BitmapFont_DrawStringEx (fontData AS BitmapFont, text AS STRING, x A
 
 ## Other Overhauled Modules
 
-- [`source/TUI.bi`](../source/TUI.bi) / [`source/TUI.bm`](../source/TUI.bm) — Immediate-mode TUI adapted for 32-bpp ARGB graphics with cell-to-pixel surface binding (`TUI_SetSurface`), Audio/MIDI widgets removed, cell-space click hit-testing fix, `&` mnemonic accelerator support (Alt-revealed highlights/underlines, `TUI_StripAccel`, `Alt+key` menu bar switching, plain-key popup selection, and `TUI_Label`/`TUI_PanelEx` focus-next forwarding), and added `TUI_Label`, `TUI_StatusBar`, `TUI_MenuBar`, `TUI_MenuPopup`, `TUI_Checkbox`, `TUI_NumberSpinner`, and `TUI_TextInput`.
+- [`source/TUI.bi`](../source/TUI.bi) / [`source/TUI.bm`](../source/TUI.bm) — Immediate-mode TUI adapted for 32-bpp ARGB graphics with cell-to-pixel surface binding (`TUI_SetSurface`), Audio/MIDI widgets removed, cell-space click hit-testing fix, `&` mnemonic accelerator support (Alt-revealed highlights/underlines, always shown in open popup menus, `TUI_StripAccel`, `Alt+key` menu bar switching, plain-key popup selection, and `TUI_Label`/`TUI_PanelEx` focus-next forwarding), and added `TUI_Label`, `TUI_StatusBar`, `TUI_MenuBar`, `TUI_MenuPopup`, `TUI_Checkbox`, `TUI_NumberSpinner`, and `TUI_TextInput`.
 - [`source/Input.bi`](../source/Input.bi) / [`source/Input.bm`](../source/Input.bm) — Unified keyboard, mouse, controller, window, and drag-and-drop (`Input_HasDroppedFiles`, `Input_GetDroppedFileCount`, `Input_GetDroppedFile`) input polling.
 - [`source/EditorUI.bi`](../source/EditorUI.bi) / [`source/EditorUI.bm`](../source/EditorUI.bm) — Editor layout, empty-state starfield + cached ANSI logo (`ANSIPrint.bi`/`.bm`), and modal dialogs.
 

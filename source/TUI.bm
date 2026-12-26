@@ -1009,13 +1009,13 @@ FUNCTION __TUI_AccelFg (bgCol AS _UNSIGNED LONG, normalFg AS _UNSIGNED LONG, isD
 END FUNCTION
 
 ''' @brief Reports whether mnemonic highlights and underlines should currently be drawn for a control.
-''' @param allowInPopup _TRUE for popup menu items (revealed while Alt is held or when opened via Alt).
+''' @param allowInPopup _TRUE for popup menu items (always revealed while open), _FALSE for Alt-revealed controls.
 ''' @return _TRUE when accelerators should be visually revealed, otherwise _FALSE.
 FUNCTION __TUI_ShouldShowAccel (allowInPopup AS _BYTE) AS _BYTE
     SHARED __TUI AS __TUI_Context
     IF __TUI_IsInputBlockedByModal THEN EXIT FUNCTION
     IF allowInPopup THEN
-        __TUI_ShouldShowAccel = (__TUI.showAccel _ORELSE __TUI.altMenuActive)
+        __TUI_ShouldShowAccel = _TRUE
     ELSE
         IF __TUI.menuOpen _ORELSE __TUI.prevMenuOpen THEN EXIT FUNCTION
         __TUI_ShouldShowAccel = __TUI.showAccel
@@ -2870,10 +2870,8 @@ FUNCTION TUI_MenuBar (y AS LONG, cols AS LONG, titles() AS STRING, titleCount AS
         IF __TUI_MatchAccel(accelKey, _TRUE, _TRUE) THEN
             IF openIdx = i THEN
                 openIdx = 0
-                __TUI.altMenuActive = _FALSE
             ELSE
                 openIdx = i
-                __TUI.altMenuActive = _TRUE
             END IF
         END IF
 
@@ -2891,7 +2889,6 @@ FUNCTION TUI_MenuBar (y AS LONG, cols AS LONG, titles() AS STRING, titleCount AS
                 ELSE
                     openIdx = i
                 END IF
-                __TUI.altMenuActive = _FALSE
                 TUI_ConsumeClick
             ELSEIF openIdx > 0 _ANDALSO openIdx <> i THEN
                 openIdx = i
@@ -2939,7 +2936,6 @@ FUNCTION TUI_MenuBar (y AS LONG, cols AS LONG, titles() AS STRING, titleCount AS
     END IF
 
     __TUI.menuOpen = (openIdx > 0)
-    IF openIdx = 0 THEN __TUI.altMenuActive = _FALSE
     COLOR origFg, origBg
     TUI_MenuBar = (openIdx <> prevOpen)
 END FUNCTION
@@ -3000,7 +2996,6 @@ FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS 
     DIM k AS LONG: k = Input_PeekKeyboardKey
     IF k = INPUT_KEY_ESCAPE THEN
         Input_ConsumeKeyboardKey
-        __TUI.altMenuActive = _FALSE
         TUI_MenuPopupEx = -1
         EXIT FUNCTION
     ELSEIF hasEnabled _ANDALSO k = INPUT_KEY_UP THEN
@@ -3022,7 +3017,6 @@ FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS 
     ELSEIF hasEnabled _ANDALSO k = INPUT_KEY_ENTER THEN
         Input_ConsumeKeyboardKey
         IF selectedIdx >= 1 _ANDALSO selectedIdx <= itemCount _ANDALSO items(selectedIdx) <> "-" _ANDALSO (disabledMask AND _SHL(1~&, selectedIdx - 1)) = 0 THEN
-            __TUI.altMenuActive = _FALSE
             TUI_MenuPopupEx = selectedIdx
             EXIT FUNCTION
         END IF
@@ -3031,7 +3025,6 @@ FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS 
             IF items(i) <> "-" _ANDALSO (disabledMask AND _SHL(1~&, i - 1)) = 0 _ANDALSO accelKeys(i) <> 0 THEN
                 IF __TUI_MatchAccel(accelKeys(i), _FALSE, _TRUE) THEN
                     selectedIdx = i
-                    __TUI.altMenuActive = _FALSE
                     TUI_MenuPopupEx = i
                     EXIT FUNCTION
                 END IF
@@ -3105,7 +3098,6 @@ FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS 
         END IF
     END IF
 
-    IF result <> 0 THEN __TUI.altMenuActive = _FALSE
     COLOR origFg, origBg
     TUI_MenuPopupEx = result
 END FUNCTION

@@ -145,7 +145,6 @@ TYPE __TUI_Context
     hotMenuIdx AS LONG ' Currently hovered 1-based menu bar item (0 = none)
     menuOpen AS _BYTE ' True when a menu popup is currently open
     prevMenuOpen AS _BYTE ' True if a menu popup was open on the previous frame
-    altMenuActive AS _BYTE ' True when the current popup menu was opened via Alt accelerator
     showAccel AS _BYTE ' True while Alt (without Ctrl/AltGr) is held to reveal mnemonics
     pendingFocusNext AS _BYTE ' True after a non-focusable control's accelerator fired this frame
     lastWidgetDisabled AS _BYTE ' True when the previous widget returned early as disabled

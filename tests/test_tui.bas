@@ -324,21 +324,15 @@ SUB Test_Accelerators ()
 
     TEST_CHECK TUI_StripAccel("&&&Test") = "&Test", "TUI_StripAccel unescapes && before mnemonic"
 
-    ' Visibility gating: hidden unless Alt is held (or popup was opened via Alt)
+    ' Visibility gating: hidden unless Alt is held, except open popup menus always show mnemonics
     TUI_Begin
     __TUI.showAccel = _FALSE
-    __TUI.altMenuActive = _FALSE
     __TUI.prevMenuOpen = _FALSE
     __TUI.menuOpen = _FALSE
     TEST_CHECK_FALSE __TUI_ShouldShowAccel(_FALSE), "hidden when Alt not held"
-    TEST_CHECK_FALSE __TUI_ShouldShowAccel(_TRUE), "popup hidden when clicked open and Alt not held"
-
-    __TUI.altMenuActive = _TRUE
-    TEST_CHECK __TUI_ShouldShowAccel(_TRUE), "popup visible when opened via Alt"
-    TEST_CHECK_FALSE __TUI_ShouldShowAccel(_FALSE), "workspace still hidden when Alt released"
+    TEST_CHECK __TUI_ShouldShowAccel(_TRUE), "popup always shows mnemonics even without Alt"
 
     __TUI.showAccel = _TRUE
-    __TUI.altMenuActive = _FALSE
     TEST_CHECK __TUI_ShouldShowAccel(_FALSE), "revealed while Alt is held"
 
     __TUI.prevMenuOpen = _TRUE
