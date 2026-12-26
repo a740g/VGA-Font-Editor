@@ -471,6 +471,26 @@ SUB Test_InitialAndDisabledFocus ()
     TUI_End
     TEST_CHECK __TUI.focusedId = 1, "Shift+Tab skips disabled scrollbar backward to previous enabled control"
 
+    ' Open popup menu (prevMenuOpen = _TRUE) blocks background TUI_Canvas, TUI_Button, and help text
+    TUI_Begin
+    __TUI.prevMenuOpen = _TRUE
+    __TUI.menuOpen = _FALSE
+    __TUI.mousePressedL = _TRUE
+    __TUI.mouseClickedL = _TRUE
+    Vector2f_Set 2, 2, __TUI.mousePos
+    Vector2f_Set 2, 2, __TUI.mouseDownCell
+    Vector2f_Set 2, 2, __TUI.mouseUpCell
+    DIM AS LONG cLX, cLY
+    DIM AS _BYTE cPL, cDL, cPR, cDR
+    TEST_CHECK_FALSE TUI_Canvas(0, 0, 100, 100, cLX, cLY, cPL, cDL, cPR, cDR), "TUI_Canvas blocked while prevMenuOpen"
+    TEST_CHECK_FALSE cPL, "TUI_Canvas does not leak mouse press while prevMenuOpen"
+    DIM bgBtn AS _BYTE: bgBtn = TUI_Button(1, 1, 10, "Behind")
+    TEST_CHECK_FALSE bgBtn, "background button cannot click while prevMenuOpen"
+    TUI_SetLastControlHelp "Behind help"
+    TEST_CHECK LEN(TUI_GetHelp) = 0, "background help suppressed while prevMenuOpen"
+    TEST_CHECK_FALSE TUI_Shortcut(TUI_KEY_F1, TUI_MOD_NONE), "TUI_Shortcut blocked while prevMenuOpen"
+    TUI_End
+
     _FREEIMAGE surf
     TEST_CASE_END
 END SUB
