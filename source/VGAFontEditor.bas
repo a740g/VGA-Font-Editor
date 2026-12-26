@@ -17,8 +17,8 @@ $VERSIONINFO:OriginalFilename='VGAFontEditor.exe'
 $VERSIONINFO:ProductName='VGA Font Editor'
 $VERSIONINFO:Web='https://github.com/a740g'
 $VERSIONINFO:Comments='https://github.com/a740g'
-$VERSIONINFO:FILEVERSION#=5,4,1,0
-$VERSIONINFO:PRODUCTVERSION#=5,4,1,0
+$VERSIONINFO:FILEVERSION#=5,4,2,0
+$VERSIONINFO:PRODUCTVERSION#=5,4,2,0
 $EXEICON:'./VGAFontEditor.ico'
 
 $RESIZE:SMOOTH
@@ -89,7 +89,7 @@ DO
     IF __Ed_State.activeFont.isValid THEN
         actionCode = EditorUI_DrawWorkspace(__Ed_State, strokeStart, frameModified)
     ELSE
-        actionCode = EditorUI_DrawEmptyState(__Ed_State, __Ed_Stars())
+        EditorUI_DrawEmptyState __Ed_State, __Ed_Stars()
     END IF
 
     ' Track paint stroke transitions so each drag generates exactly 1 undo entry

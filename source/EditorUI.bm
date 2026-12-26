@@ -111,11 +111,10 @@ SUB EditorUI_InitStars (stars() AS Editor_Star)
     NEXT i
 END SUB
 
-''' @brief Updates and draws the layered 3D warp starfield and cached ANSI logo inside the workspace area.
+''' @brief Updates and draws the layered 3D warp starfield and cached ANSI logo centered inside the workspace area.
 ''' @param edState Editor state holding ansiLogoImg.
 ''' @param stars() 1-based star array updated in place.
-''' @return Action code (EDITOR_ACT_NONE or button-triggered action).
-FUNCTION EditorUI_DrawEmptyState (edState AS Editor_State, stars() AS Editor_Star) AS LONG
+SUB EditorUI_DrawEmptyState (edState AS Editor_State, stars() AS Editor_Star)
     STATIC camTime AS SINGLE
     camTime = camTime + 0.016!
 
@@ -193,26 +192,10 @@ FUNCTION EditorUI_DrawEmptyState (edState AS Editor_State, stars() AS Editor_Sta
 
     IF edState.ansiLogoImg < _INVALID_IMAGE THEN
         DIM logoX AS LONG: logoX = (EDITOR_SCREEN_W - _WIDTH(edState.ansiLogoImg)) \ 2
-        _PUTIMAGE (logoX, 36), edState.ansiLogoImg
+        DIM logoY AS LONG: logoY = 16 + (EDITOR_SCREEN_H - 32 - _HEIGHT(edState.ansiLogoImg)) \ 2
+        _PUTIMAGE (logoX, logoY), edState.ansiLogoImg
     END IF
-
-    TUI_Panel 35, 35, 92, 8, "Get Started", _FALSE
-
-    DIM act AS LONG: act = EDITOR_ACT_NONE
-    IF TUI_Button(37, 37, 21, "O&pen (Ctrl+O)") THEN act = EDITOR_ACT_OPEN
-    TUI_SetLastControlHelp "Open a PSF1/PSF2, TTF/OTF, BDF/PCF, raw VGA ROM dump, or atlas image (Ctrl+O)."
-    IF TUI_Button(59, 37, 21, "&New (Ctrl+N)") THEN act = EDITOR_ACT_NEW
-    TUI_SetLastControlHelp "Create a blank or CP437-seeded 256-glyph font (Ctrl+N)."
-    IF TUI_Button(81, 37, 21, "&Atlas (Ctrl+I)") THEN act = EDITOR_ACT_IMPORT_ATLAS
-    TUI_SetLastControlHelp "Import a 16x16 or 32x8 bitmap font atlas image with live preview (Ctrl+I)."
-    IF TUI_Button(103, 37, 22, "&Browse (Ctrl+B)") THEN act = EDITOR_ACT_BROWSE
-    TUI_SetLastControlHelp "Browse and open bundled fonts from the fonts/ folder (Ctrl+B)."
-
-    DIM hint AS STRING: hint = "Drag & drop any PSF, TTF, BDF, PCF, raw VGA ROM dump, or atlas image onto this window."
-    TUI_Label 37, 41, 88, SPACE$((88 - LEN(hint)) \ 2) + hint, TUI_THEME_MUTED_ON_CHROME_FG, TUI_THEME_SURFACE_BG
-
-    EditorUI_DrawEmptyState = act
-END FUNCTION
+END SUB
 
 ''' @brief Draws the top menu bar, optional popup menu, and handles menu actions.
 ''' @param edState Editor state.

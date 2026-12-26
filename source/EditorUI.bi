@@ -9,7 +9,7 @@ $INCLUDEONCE
 '$INCLUDE:'TUI.bi'
 
 CONST EDITOR_APP_NAME = "VGA Font Editor"
-CONST EDITOR_APP_VERSION = "5.4.1"
+CONST EDITOR_APP_VERSION = "5.4.2"
 
 CONST EDITOR_SCREEN_W& = 1280&
 CONST EDITOR_SCREEN_H& = 720&
@@ -168,11 +168,10 @@ DECLARE FUNCTION EditorUI_CreateAnsiLogo () AS LONG
 ''' @param stars() 1-based star array of length EDITOR_STAR_COUNT.
 DECLARE SUB EditorUI_InitStars (stars() AS Editor_Star)
 
-''' @brief Updates and draws the animated starfield with the cached ANSI logo inside the workspace area.
+''' @brief Updates and draws the animated starfield with the cached ANSI logo centered inside the workspace area.
 ''' @param edState Editor state holding ansiLogoImg.
 ''' @param stars() 1-based star array updated in place.
-''' @return Action code (EDITOR_ACT_NONE or button-triggered action).
-DECLARE FUNCTION EditorUI_DrawEmptyState (edState AS Editor_State, stars() AS Editor_Star) AS LONG
+DECLARE SUB EditorUI_DrawEmptyState (edState AS Editor_State, stars() AS Editor_Star)
 
 ''' @brief Draws the top menu bar, optional popup menu, and handles menu actions.
 ''' @param edState Editor state.
