@@ -19,6 +19,7 @@ Test_ModalFocusTrapping
 Test_ContextHelpPriority
 Test_DisabledMenuAndControls
 Test_Accelerators
+Test_InitialAndDisabledFocus
 
 TEST_END_ALL
 
@@ -393,6 +394,83 @@ SUB Test_Accelerators ()
     Test_SetKey 0
 
     TUI_End
+    _FREEIMAGE surf
+    TEST_CASE_END
+END SUB
+
+''' @brief Verifies initial focus on newly opened modals, single-control focus, and skipping disabled/non-focusable controls.
+SUB Test_InitialAndDisabledFocus ()
+    SHARED __TUI AS __TUI_Context
+    TEST_CASE_BEGIN "Initial modal focus, single-control focus, and disabled focus skipping"
+
+    DIM surf AS LONG: surf = _NEWIMAGE(320, 240, 32)
+    TEST_REQUIRE surf < _INVALID_IMAGE, "create surface"
+    IF TEST_ABORTED THEN
+        TEST_CASE_END
+        EXIT SUB
+    END IF
+
+    TUI_SetSurface surf, 16, 0, 0
+    TUI_SetModalState _FALSE, 0, 0, 0, 0
+
+    ' Opening a modal with a single button immediately focuses it on frame 1
+    TUI_Begin
+    __TUI.hasNavFocus = _FALSE
+    __TUI.focusedId = 0
+    TUI_SetModalState _TRUE, 1, 1, 30, 12
+    TUI_ModalBegin
+    DIM dummyClose AS _BYTE: dummyClose = TUI_Button(5, 5, 12, "&Close")
+    TEST_CHECK __TUI.focusedId = 1, "single modal button focused immediately on open"
+    TEST_CHECK __TUI.hasNavFocus, "single modal button activates nav focus immediately"
+    TUI_ModalEnd
+    TUI_End
+
+    TUI_SetModalState _FALSE, 0, 0, 0, 0
+
+    ' Non-modal screen with multiple disabled buttons and 1 enabled button gives it focus
+    TUI_Begin
+    __TUI.hasNavFocus = _FALSE
+    __TUI.focusedId = 0
+    DIM d1 AS _BYTE: d1 = TUI_ButtonEx(1, 1, 10, "Dis1", _TRUE)
+    DIM d2 AS _BYTE: d2 = TUI_ButtonEx(1, 5, 10, "Dis2", _TRUE)
+    DIM e1 AS _BYTE: e1 = TUI_ButtonEx(1, 9, 10, "Only", _FALSE)
+    TUI_End
+    TEST_CHECK __TUI.focusedId = 1, "single enabled control receives focus"
+    TEST_CHECK __TUI.hasNavFocus, "single enabled control turns on nav focus"
+
+    ' Focus sitting on a disabled scrollbar advances forward to next enabled focusable control
+    TUI_Begin
+    __TUI.hasNavFocus = _TRUE
+    __TUI.focusedId = 2
+    __TUI.navPrev = _FALSE
+    DIM b1 AS _BYTE: b1 = TUI_Button(1, 1, 10, "First") ' ID 1
+    DIM sb AS LONG: sb = TUI_ScrollBarV(20, 1, 5, 1, 5, 3) ' ID 2 (disabled: total <= page)
+    DIM b2 AS _BYTE: b2 = TUI_Button(1, 5, 10, "Next") ' ID 3
+    TUI_End
+    TEST_CHECK __TUI.focusedId = 3, "focus skips disabled scrollbar forward to next enabled control"
+
+    ' When focused past the last enabled focusable control, focus wraps to the first enabled control
+    TUI_Begin
+    __TUI.hasNavFocus = _TRUE
+    __TUI.focusedId = 3
+    __TUI.navPrev = _FALSE
+    b1 = TUI_Button(1, 1, 10, "First") ' ID 1
+    b2 = TUI_Button(1, 5, 10, "Second") ' ID 2
+    sb = TUI_ScrollBarV(20, 1, 5, 1, 5, 3) ' ID 3 (disabled)
+    TUI_End
+    TEST_CHECK __TUI.focusedId = 1, "focus past last enabled control wraps to first enabled control"
+
+    ' With Shift+Tab (navPrev) on disabled scrollbar between two enabled buttons, focus moves back to First
+    TUI_Begin
+    __TUI.hasNavFocus = _TRUE
+    __TUI.focusedId = 2
+    __TUI.navPrev = _TRUE
+    b1 = TUI_Button(1, 1, 10, "First") ' ID 1
+    sb = TUI_ScrollBarV(20, 1, 5, 1, 5, 3) ' ID 2 (disabled)
+    b2 = TUI_Button(1, 5, 10, "Second") ' ID 3
+    TUI_End
+    TEST_CHECK __TUI.focusedId = 1, "Shift+Tab skips disabled scrollbar backward to previous enabled control"
+
     _FREEIMAGE surf
     TEST_CASE_END
 END SUB

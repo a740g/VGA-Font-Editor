@@ -147,6 +147,13 @@ TYPE __TUI_Context
     prevMenuOpen AS _BYTE ' True if a menu popup was open on the previous frame
     showAccel AS _BYTE ' True while Alt (without Ctrl/AltGr) is held to reveal mnemonics
     pendingFocusNext AS _BYTE ' True after a non-focusable control's accelerator fired this frame
+    modalNeedsInitFocus AS _BYTE ' True on the frame a modal opens so its first enabled control takes focus
+    focusableCount AS LONG ' Enabled focusable widgets registered in the active scope this frame
+    firstFocusableId AS LONG ' First enabled focusable widget ID in the active scope
+    lastFocusableId AS LONG ' Last enabled focusable widget ID in the active scope
+    nextFocusableId AS LONG ' First enabled focusable widget ID >= focusedId
+    prevFocusableId AS LONG ' Last enabled focusable widget ID <= focusedId
+    focusValidThisFrame AS _BYTE ' True when focusedId matched an enabled focusable widget this frame
     lastWidgetDisabled AS _BYTE ' True when the previous widget returned early as disabled
     helpText AS STRING ' Context-sensitive status help for hovered/focused control
     helpPriority AS LONG ' 0 = none, 1 = focused, 2 = hovered/explicit

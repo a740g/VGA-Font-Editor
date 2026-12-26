@@ -101,7 +101,7 @@ FUNCTION TUI_TabBarEx (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2
             __TUI.widgetCount = __TUI.widgetCount + 1
             DIM thisId AS LONG: thisId = __TUI.widgetCount
             tabWidgetIds(i) = thisId
-            __TUI_ClaimPendingFocus thisId, _FALSE
+            __TUI_RegisterFocusable thisId, _FALSE
 
             IF __TUI_MatchAccel(tabAccelKey, _TRUE, _FALSE) THEN
                 IF selectedIdx <> i THEN
@@ -404,7 +404,7 @@ FUNCTION TUI_ListViewEx (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS 
 
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
-    __TUI_ClaimPendingFocus thisId, _FALSE
+    __TUI_RegisterFocusable thisId, _FALSE
     DIM itemActivated AS LONG
 
     IF h < 1 _ORELSE w < 3 THEN
@@ -1067,18 +1067,50 @@ FUNCTION __TUI_MatchAccel (accelKey AS LONG, requireAlt AS _BYTE, allowWhileMenu
     __TUI_MatchAccel = _TRUE
 END FUNCTION
 
-''' @brief Claims a deferred focus request produced by a preceding non-focusable control's accelerator.
+''' @brief Registers an enabled focusable control for the frame, handling initial modal focus, pending label focus, and focus validity tracking.
 ''' @param thisId Widget ID of the current enabled focusable control.
-''' @param isTextInput _TRUE when this widget is a TUI_TextInput that should also enter editing mode.
-SUB __TUI_ClaimPendingFocus (thisId AS LONG, isTextInput AS _BYTE)
+''' @param isTextInput _TRUE when this widget is a TUI_TextInput that should enter editing mode when claimed via label accelerator.
+SUB __TUI_RegisterFocusable (thisId AS LONG, isTextInput AS _BYTE)
     SHARED __TUI AS __TUI_Context
-    IF NOT __TUI.pendingFocusNext THEN EXIT SUB
-    __TUI.focusedId = thisId
-    __TUI.hasNavFocus = _TRUE
-    __TUI.pendingFocusNext = _FALSE
-    IF isTextInput THEN
-        __TUI.activeTextInputId = thisId
-        __TUI.textInputActive = _TRUE
+    IF __TUI_IsInputBlockedByModal THEN EXIT SUB
+
+    __TUI.focusableCount = __TUI.focusableCount + 1
+    IF __TUI.firstFocusableId = 0 THEN __TUI.firstFocusableId = thisId
+    __TUI.lastFocusableId = thisId
+
+    IF __TUI.modalNeedsInitFocus _ANDALSO __TUI.inModal THEN
+        __TUI.focusedId = thisId
+        __TUI.hasNavFocus = _TRUE
+        __TUI.modalNeedsInitFocus = _FALSE
+        __TUI.pendingFocusNext = _FALSE
+        __TUI.focusValidThisFrame = _TRUE
+        __TUI.nextFocusableId = thisId
+        __TUI.prevFocusableId = thisId
+        EXIT SUB
+    END IF
+
+    IF __TUI.pendingFocusNext THEN
+        __TUI.focusedId = thisId
+        __TUI.hasNavFocus = _TRUE
+        __TUI.pendingFocusNext = _FALSE
+        __TUI.focusValidThisFrame = _TRUE
+        __TUI.nextFocusableId = thisId
+        __TUI.prevFocusableId = thisId
+        IF isTextInput THEN
+            __TUI.activeTextInputId = thisId
+            __TUI.textInputActive = _TRUE
+        END IF
+        EXIT SUB
+    END IF
+
+    IF thisId = __TUI.focusedId THEN
+        __TUI.focusValidThisFrame = _TRUE
+    END IF
+    IF __TUI.nextFocusableId = 0 _ANDALSO thisId >= __TUI.focusedId THEN
+        __TUI.nextFocusableId = thisId
+    END IF
+    IF thisId <= __TUI.focusedId THEN
+        __TUI.prevFocusableId = thisId
     END IF
 END SUB
 
@@ -1126,6 +1158,12 @@ SUB TUI_Begin ()
     __TUI.prevMenuOpen = __TUI.menuOpen
     __TUI.menuOpen = _FALSE
     __TUI.pendingFocusNext = _FALSE
+    __TUI.focusableCount = 0
+    __TUI.firstFocusableId = 0
+    __TUI.lastFocusableId = 0
+    __TUI.nextFocusableId = 0
+    __TUI.prevFocusableId = 0
+    __TUI.focusValidThisFrame = _FALSE
     __TUI.showAccel = (Input_IsAltDown _ANDALSO NOT Input_IsCtrlDown)
     __TUI.lastWidgetDisabled = _FALSE
     __TUI.helpText = _STR_EMPTY
@@ -1212,7 +1250,26 @@ SUB TUI_End ()
     SHARED __TUI AS __TUI_Context
 
     __TUI.totalWidgets = __TUI.widgetCount
-    IF __TUI.modalActive _ANDALSO __TUI.modalFirstWidgetId > 0 _ANDALSO __TUI.modalLastWidgetId >= __TUI.modalFirstWidgetId THEN
+    IF __TUI.focusableCount > 0 THEN
+        IF __TUI.focusableCount = 1 THEN
+            __TUI.focusedId = __TUI.firstFocusableId
+            __TUI.hasNavFocus = _TRUE
+        ELSEIF NOT __TUI.focusValidThisFrame THEN
+            IF __TUI.navPrev THEN
+                IF __TUI.prevFocusableId > 0 THEN
+                    __TUI.focusedId = __TUI.prevFocusableId
+                ELSE
+                    __TUI.focusedId = __TUI.lastFocusableId
+                END IF
+            ELSE
+                IF __TUI.nextFocusableId > 0 THEN
+                    __TUI.focusedId = __TUI.nextFocusableId
+                ELSE
+                    __TUI.focusedId = __TUI.firstFocusableId
+                END IF
+            END IF
+        END IF
+    ELSEIF __TUI.modalActive _ANDALSO __TUI.modalFirstWidgetId > 0 _ANDALSO __TUI.modalLastWidgetId >= __TUI.modalFirstWidgetId THEN
         IF __TUI.navNext _ANDALSO __TUI.focusedId > __TUI.modalLastWidgetId THEN
             __TUI.focusedId = __TUI.modalFirstWidgetId
         ELSEIF __TUI.navPrev _ANDALSO __TUI.focusedId < __TUI.modalFirstWidgetId THEN
@@ -1279,11 +1336,22 @@ END FUNCTION
 ''' @param h Total height in characters of modal dialog.
 SUB TUI_SetModalState (active AS _BYTE, x AS LONG, y AS LONG, w AS LONG, h AS LONG)
     SHARED __TUI AS __TUI_Context
+    DIM wasActive AS _BYTE: wasActive = __TUI.modalActive
     __TUI.modalActive = active
     IF active THEN
         Bounds2f_Set x, y, x + w - 0.001!, y + h - 0.001!, __TUI.modalBounds
+        IF NOT wasActive THEN
+            __TUI.modalNeedsInitFocus = _TRUE
+            __TUI.activeTextInputId = 0
+            __TUI.textInputActive = _FALSE
+        END IF
     ELSE
         Bounds2f_Set 0!, 0!, 0!, 0!, __TUI.modalBounds
+        IF wasActive THEN
+            __TUI.modalNeedsInitFocus = _FALSE
+            __TUI.activeTextInputId = 0
+            __TUI.textInputActive = _FALSE
+        END IF
     END IF
     __TUI.inModal = _FALSE
     IF NOT active THEN
@@ -1298,6 +1366,13 @@ SUB TUI_ModalBegin ()
     __TUI.inModal = _TRUE
     __TUI.modalFirstWidgetId = __TUI.widgetCount + 1
     __TUI.pendingFocusNext = _FALSE
+    __TUI.focusableCount = 0
+    __TUI.firstFocusableId = 0
+    __TUI.lastFocusableId = 0
+    __TUI.nextFocusableId = 0
+    __TUI.prevFocusableId = 0
+    __TUI.focusValidThisFrame = _FALSE
+    IF __TUI.modalNeedsInitFocus THEN __TUI.navConfirm = _FALSE
     __TUI.helpText = _STR_EMPTY
     __TUI.helpPriority = 0
 END SUB
@@ -1487,7 +1562,7 @@ FUNCTION TUI_ButtonEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isDisabl
     __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
-    __TUI_ClaimPendingFocus thisId, _FALSE
+    __TUI_RegisterFocusable thisId, _FALSE
     DIM isClicked AS _BYTE
 
     ' Hit detection across all 3 lines
@@ -1586,7 +1661,7 @@ FUNCTION TUI_ToggleButtonColorEx (x AS LONG, y AS LONG, w AS LONG, text AS STRIN
     __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
-    __TUI_ClaimPendingFocus thisId, _FALSE
+    __TUI_RegisterFocusable thisId, _FALSE
     DIM isClicked AS _BYTE
 
     DIM b AS Bounds2f
@@ -1692,7 +1767,7 @@ FUNCTION TUI_ProgressBar (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, max
 
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
-    __TUI_ClaimPendingFocus thisId, _FALSE
+    __TUI_RegisterFocusable thisId, _FALSE
     DIM targetVal AS LONG: targetVal = -1&
 
     DIM dispLabel AS STRING
@@ -1939,7 +2014,7 @@ FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, minVal A
 
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
-    __TUI_ClaimPendingFocus thisId, _FALSE
+    __TUI_RegisterFocusable thisId, _FALSE
     DIM updatedVal AS SINGLE: updatedVal = curVal
 
     DIM dispLabel AS STRING
@@ -2316,7 +2391,7 @@ FUNCTION TUI_ScrollBarVEx (x AS LONG, y AS LONG, h AS LONG, offset AS LONG, page
     DIM trackLen AS LONG: trackLen = _MAX(1, h - 2)
 
     DIM isDisabled AS _BYTE: isDisabled = (totalSize <= pageSize)
-    IF NOT isDisabled THEN __TUI_ClaimPendingFocus thisId, _FALSE
+    IF NOT isDisabled THEN __TUI_RegisterFocusable thisId, _FALSE
     DIM thumbLen AS LONG
     DIM travelLen AS LONG
     DIM thumbStart AS LONG
@@ -2559,7 +2634,7 @@ FUNCTION TUI_ScrollBarHEx (x AS LONG, y AS LONG, w AS LONG, offset AS LONG, page
     DIM trackLen AS LONG: trackLen = _MAX(1, w - 2)
 
     DIM isDisabled AS _BYTE: isDisabled = (totalSize <= pageSize)
-    IF NOT isDisabled THEN __TUI_ClaimPendingFocus thisId, _FALSE
+    IF NOT isDisabled THEN __TUI_RegisterFocusable thisId, _FALSE
     DIM thumbLen AS LONG
     DIM travelLen AS LONG
     DIM thumbStart AS LONG
@@ -3144,7 +3219,7 @@ FUNCTION TUI_Checkbox (x AS LONG, y AS LONG, text AS STRING, isChecked AS _BYTE,
     __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
-    __TUI_ClaimPendingFocus thisId, _FALSE
+    __TUI_RegisterFocusable thisId, _FALSE
     DIM toggled AS _BYTE
 
     DIM b AS Bounds2f
@@ -3227,7 +3302,7 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, label AS STRING, curVal AS LON
     __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
-    __TUI_ClaimPendingFocus thisId, _FALSE
+    __TUI_RegisterFocusable thisId, _FALSE
 
     DIM dispLabel AS STRING
     DIM accelKey AS LONG, accelPos AS LONG
@@ -3327,7 +3402,7 @@ FUNCTION TUI_TextInput (x AS LONG, y AS LONG, w AS LONG, text AS STRING, maxLen 
     __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
-    __TUI_ClaimPendingFocus thisId, _TRUE
+    __TUI_RegisterFocusable thisId, _TRUE
     DIM modified AS _BYTE
 
     DIM b AS Bounds2f
