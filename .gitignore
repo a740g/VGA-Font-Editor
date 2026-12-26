@@ -1,13 +1,43 @@
-# Ignore all
 *
-# Unignore all with extensions
 !*.*
-# Unignore all dirs
 !*/
-# Unignore include
-!include
-# Ignore all exe files
+!Makefile
+*.com
 *.exe
-#Ignore macOS stuff
-*.command
+*.dll
+*.so
+*.dylib
+*.o
+*.obj
+*.a
+*.lib
+*.out
+*.log
+.vs/
+.vscode/
+.fake/
+.copilot/
+.claude/
+.codex/
+.codeium/
+.windsurf/
+.devin/
+.gemini/
+.idea/
+.cache/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+/scratch/
+/temp_test/
+/temp/
+/tmp/
+/bin/
 .DS_Store
+Thumbs.db
+desktop.ini
+*.lnk
+*.dSYM
+*.command
