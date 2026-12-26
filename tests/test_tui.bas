@@ -16,6 +16,7 @@ TEST_BEGIN_ALL
 Test_SurfaceCoordConversion
 Test_CellSpaceClickHitTest
 Test_ModalFocusTrapping
+Test_ContextHelpPriority
 
 TEST_END_ALL
 
@@ -146,6 +147,48 @@ SUB Test_ModalFocusTrapping ()
     TEST_CHECK __TUI.focusedId = 5, "Shift+Tab wraps to last modal widget"
 
     TUI_SetModalState _FALSE, 0, 0, 0, 0
+    _FREEIMAGE surf
+    TEST_CASE_END
+END SUB
+
+''' @brief Verifies context-sensitive help priority (hover beats focus) and modal isolation.
+SUB Test_ContextHelpPriority ()
+    SHARED __TUI AS __TUI_Context
+    TEST_CASE_BEGIN "Context-sensitive help priority and modal isolation"
+
+    DIM surf AS LONG: surf = _NEWIMAGE(320, 240, 32)
+    TEST_REQUIRE surf < _INVALID_IMAGE, "create surface"
+    IF TEST_ABORTED THEN
+        TEST_CASE_END
+        EXIT SUB
+    END IF
+
+    TUI_SetSurface surf, 16, 0, 0
+    TUI_Begin
+    TEST_CHECK LEN(TUI_GetHelp) = 0, "help cleared at frame start"
+
+    ' Widget 1 is hovered, widget 2 is keyboard-focused -> hover must win
+    __TUI.hasNavFocus = _TRUE
+    __TUI.widgetCount = 1
+    __TUI.hotId = 1
+    TUI_SetLastControlHelp "Hovered help"
+    TEST_CHECK TUI_GetHelp = "Hovered help", "hovered widget sets help"
+
+    __TUI.widgetCount = 2
+    __TUI.focusedId = 2
+    TUI_SetLastControlHelp "Focused help"
+    TEST_CHECK TUI_GetHelp = "Hovered help", "focus does not override hover help"
+
+    ' ModalBegin clears background help
+    TUI_SetModalState _TRUE, 1, 1, 20, 10
+    TUI_ModalBegin
+    TEST_CHECK LEN(TUI_GetHelp) = 0, "ModalBegin clears background help"
+    TUI_SetHelp "Modal help"
+    TEST_CHECK TUI_GetHelp = "Modal help", "modal can set its own help"
+    TUI_ModalEnd
+
+    TUI_SetModalState _FALSE, 0, 0, 0, 0
+    TUI_End
     _FREEIMAGE surf
     TEST_CASE_END
 END SUB

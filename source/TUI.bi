@@ -106,6 +106,9 @@ TYPE __TUI_Context
     modalLastWidgetId AS LONG ' Last widget ID registered inside active modal
     textInputActive AS _BYTE ' True when a TUI_TextInput widget is focused this frame
     activeTextInputId AS LONG ' Widget ID of focused text input (0 = none)
+    hotMenuIdx AS LONG ' Currently hovered 1-based menu bar item (0 = none)
+    helpText AS STRING ' Context-sensitive status help for hovered/focused control
+    helpPriority AS LONG ' 0 = none, 1 = focused, 2 = hovered/explicit
     wheelAccumProgress AS DOUBLE ' Sub-step wheel accumulator for TUI_ProgressBar
     wheelAccumProgressId AS LONG ' Widget ID owning wheelAccumProgress
     wheelAccumV AS DOUBLE ' Sub-step wheel accumulator for TUI_ScrollBarVEx
@@ -165,6 +168,22 @@ DECLARE FUNCTION TUI_IsTextInputActive () AS _BYTE
 
 ''' @brief Clears focus from any active TUI_TextInput widget.
 DECLARE SUB TUI_ClearTextInputFocus ()
+
+''' @brief Sets the current frame's context-sensitive help text directly (e.g. for custom canvases or menus).
+''' @param text Short single-line explanation shown in the status bar.
+DECLARE SUB TUI_SetHelp (text AS STRING)
+
+''' @brief Attaches context-sensitive help text to the most recently registered widget when hovered or focused.
+''' @param text Short single-line explanation shown in the status bar.
+DECLARE SUB TUI_SetLastControlHelp (text AS STRING)
+
+''' @brief Returns the active context-sensitive help text for the current frame.
+''' @return Help string, or empty string if no control with help is hovered or focused.
+DECLARE FUNCTION TUI_GetHelp () AS STRING
+
+''' @brief Returns the 1-based menu bar title index currently hovered by the mouse, or 0 if none.
+''' @return Hovered menu bar title index (0 when none).
+DECLARE FUNCTION TUI_GetMenuBarHover () AS LONG
 
 ''' @brief Renders a 3D tab bar where clicking or activating a tab selects it, with per-tab disabled mask support.
 ''' @param x Character column of top-left corner of first tab.

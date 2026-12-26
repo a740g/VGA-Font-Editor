@@ -17,8 +17,8 @@ $VERSIONINFO:OriginalFilename='VGAFontEditor.exe'
 $VERSIONINFO:ProductName='VGA Font Editor'
 $VERSIONINFO:Web='https://github.com/a740g'
 $VERSIONINFO:Comments='https://github.com/a740g'
-$VERSIONINFO:FILEVERSION#=5,0,1,0
-$VERSIONINFO:PRODUCTVERSION#=5,0,1,0
+$VERSIONINFO:FILEVERSION#=5,1,0,0
+$VERSIONINFO:PRODUCTVERSION#=5,1,0,0
 $EXEICON:'./VGAFontEditor.ico'
 
 $RESIZE:SMOOTH
@@ -110,11 +110,11 @@ DO
     DIM menuAct AS LONG: menuAct = EditorUI_DrawMenuBar(__Ed_State)
     IF menuAct <> EDITOR_ACT_NONE THEN actionCode = menuAct
 
-    ' Status bar
-    EditorUI_DrawStatusBar __Ed_State
-
     ' Modal dialog overlay
     EditorUI_DrawActiveModal __Ed_State, __Ed_BrowserFiles(), modalConfirm
+
+    ' Status bar drawn last so modal and menu context help appear immediately
+    EditorUI_DrawStatusBar __Ed_State
 
     TUI_End
 

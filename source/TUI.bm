@@ -755,6 +755,46 @@ SUB TUI_ClearTextInputFocus ()
     __TUI.textInputActive = _FALSE
 END SUB
 
+''' @brief Sets the current frame's context-sensitive help text directly (e.g. for custom canvases or menus).
+''' @param text Short single-line explanation shown in the status bar.
+SUB TUI_SetHelp (text AS STRING)
+    SHARED __TUI AS __TUI_Context
+    IF LEN(text) > 0 THEN
+        __TUI.helpText = text
+        __TUI.helpPriority = 2
+    END IF
+END SUB
+
+''' @brief Attaches context-sensitive help text to the most recently registered widget when hovered or focused.
+''' @param text Short single-line explanation shown in the status bar.
+SUB TUI_SetLastControlHelp (text AS STRING)
+    SHARED __TUI AS __TUI_Context
+    IF LEN(text) = 0 _ORELSE __TUI.widgetCount < 1 THEN EXIT SUB
+    IF __TUI_IsInputBlockedByModal THEN EXIT SUB
+
+    IF __TUI.hotId = __TUI.widgetCount _ORELSE __TUI.activeTextInputId = __TUI.widgetCount THEN
+        __TUI.helpText = text
+        __TUI.helpPriority = 2
+    ELSEIF __TUI.focusedId = __TUI.widgetCount _ANDALSO __TUI.hasNavFocus _ANDALSO __TUI.helpPriority < 2 THEN
+        __TUI.helpText = text
+        __TUI.helpPriority = 1
+    END IF
+END SUB
+
+''' @brief Returns the active context-sensitive help text for the current frame.
+''' @return Help string, or empty string if no control with help is hovered or focused.
+FUNCTION TUI_GetHelp () AS STRING
+    SHARED __TUI AS __TUI_Context
+    TUI_GetHelp = __TUI.helpText
+END FUNCTION
+
+''' @brief Returns the 1-based menu bar title index currently hovered by the mouse, or 0 if none.
+''' @return Hovered menu bar title index (0 when none).
+FUNCTION TUI_GetMenuBarHover () AS LONG
+    SHARED __TUI AS __TUI_Context
+    TUI_GetMenuBarHover = __TUI.hotMenuIdx
+END FUNCTION
+
 ''' @brief Internal helper rendering text at 1-based cell coordinates with the bound UI font and background fill.
 ''' @param cellX 1-based character column.
 ''' @param cellY 1-based character row.
@@ -793,6 +833,9 @@ SUB TUI_Begin ()
     __TUI.modalFirstWidgetId = 0
     __TUI.modalLastWidgetId = 0
     __TUI.textInputActive = _FALSE
+    __TUI.hotMenuIdx = 0
+    __TUI.helpText = _STR_EMPTY
+    __TUI.helpPriority = 0
 
     ' Poll mouse state and convert raw pixel coordinates into 1-based character cells
     __TUI.mousePressedL = Input_WasMouseButtonPressed(INPUT_MOUSE_BUTTON_LEFT)
@@ -958,6 +1001,8 @@ SUB TUI_ModalBegin ()
     SHARED __TUI AS __TUI_Context
     __TUI.inModal = _TRUE
     __TUI.modalFirstWidgetId = __TUI.widgetCount + 1
+    __TUI.helpText = _STR_EMPTY
+    __TUI.helpPriority = 0
 END SUB
 
 ''' @brief Marks the end of widgets belonging to the active modal dialog and absorbs unhandled events.
@@ -2426,6 +2471,7 @@ FUNCTION TUI_MenuBar (y AS LONG, cols AS LONG, titles() AS STRING, titleCount AS
         END IF
 
         IF isHover THEN
+            __TUI.hotMenuIdx = i
             IF __TUI.mouseClickedL THEN
                 IF openIdx = i THEN
                     openIdx = 0
@@ -2677,6 +2723,7 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, label AS STRING, curVal AS LON
         hoverDec = Bounds2f_ContainsPoint(bDec, __TUI.mousePos)
         hoverInc = Bounds2f_ContainsPoint(bInc, __TUI.mousePos)
         hoverVal = Bounds2f_ContainsPoint(bVal, __TUI.mousePos)
+        IF hoverDec _ORELSE hoverInc _ORELSE hoverVal THEN __TUI.hotId = thisId
     END IF
 
     IF hoverDec _ANDALSO __TUI.mouseClickedL THEN
@@ -2747,6 +2794,7 @@ FUNCTION TUI_TextInput (x AS LONG, y AS LONG, w AS LONG, text AS STRING, maxLen 
     DIM isHover AS _BYTE
     IF NOT __TUI_IsInputBlockedByModal THEN
         isHover = Bounds2f_ContainsPoint(b, __TUI.mousePos)
+        IF isHover THEN __TUI.hotId = thisId
     END IF
 
     IF isHover _ANDALSO __TUI.mousePressedL THEN
