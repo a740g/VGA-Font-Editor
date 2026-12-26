@@ -60,56 +60,143 @@ FUNCTION EditorUI_CreateAnsiLogo () AS LONG
     EditorUI_CreateAnsiLogo = logoImg
 END FUNCTION
 
-''' @brief Initializes starfield particle positions and colors for the empty-state animation.
+''' @brief Assigns a spectral tint, position, and depth layer to a star particle.
+''' @param star Star record to initialize or respawn.
+''' @param isBackground _TRUE for slow twinkling backdrop dust, _FALSE for 3D warp star.
+''' @param randomDepth _TRUE to distribute depth across 0.08..1.0, _FALSE to spawn at far plane.
+SUB __EditorUI_RespawnStar (star AS Editor_Star, isBackground AS _BYTE, randomDepth AS _BYTE)
+    DIM palettePick AS LONG: palettePick = Math_GetRandomBetween(1, 10)
+    SELECT CASE palettePick
+        CASE 1 TO 3
+            star.baseR = 175~%%: star.baseG = 210~%%: star.baseB = 255~%%
+        CASE 4 TO 6
+            star.baseR = 235~%%: star.baseG = 242~%%: star.baseB = 255~%%
+        CASE 7 TO 8
+            star.baseR = 145~%%: star.baseG = 228~%%: star.baseB = 255~%%
+        CASE 9
+            star.baseR = 255~%%: star.baseG = 224~%%: star.baseB = 175~%%
+        CASE ELSE
+            star.baseR = 255~%%: star.baseG = 198~%%: star.baseB = 145~%%
+    END SELECT
+
+    star.phase = RND * 6.2831853!
+
+    IF isBackground THEN
+        star.x = Math_GetRandomBetween(0, EDITOR_SCREEN_W - 1)
+        star.y = Math_GetRandomBetween(16, EDITOR_SCREEN_H - 17)
+        star.z = 0.55! + RND * 0.45!
+        star.prevZ = star.z
+        star.speed = 0!
+    ELSE
+        star.x = (RND - 0.5!) * EDITOR_SCREEN_W * 1.4!
+        star.y = (RND - 0.5!) * EDITOR_SCREEN_H * 1.4!
+        IF randomDepth THEN
+            star.z = 0.08! + RND * 0.92!
+        ELSE
+            star.z = 0.92! + RND * 0.08!
+        END IF
+        star.prevZ = star.z
+        star.speed = 0.0028! + RND * 0.0042!
+    END IF
+END SUB
+
+''' @brief Initializes layered 3D warp stars and twinkling background dust for the empty-state animation.
 ''' @param stars() 1-based star array of length EDITOR_STAR_COUNT.
 SUB EditorUI_InitStars (stars() AS Editor_Star)
     DIM i AS LONG
-    FOR i = LBOUND(stars) TO UBOUND(stars)
-        stars(i).x = -1!
-        stars(i).angle = i * 0.03!
+    DIM lo AS LONG: lo = LBOUND(stars)
+    DIM bgCount AS LONG: bgCount = (UBOUND(stars) - lo + 1) \ 4
+    FOR i = lo TO UBOUND(stars)
+        __EditorUI_RespawnStar stars(i), (i - lo < bgCount), _TRUE
     NEXT i
 END SUB
 
-''' @brief Updates and draws the animated starfield with the cached ANSI logo inside the workspace area.
+''' @brief Updates and draws the layered 3D warp starfield and cached ANSI logo inside the workspace area.
 ''' @param edState Editor state holding ansiLogoImg.
 ''' @param stars() 1-based star array updated in place.
 ''' @return Action code (EDITOR_ACT_NONE or button-triggered action).
 FUNCTION EditorUI_DrawEmptyState (edState AS Editor_State, stars() AS Editor_Star) AS LONG
-    DIM i AS LONG
-    DIM zScale AS SINGLE
-    DIM px AS LONG, py AS LONG
+    STATIC camTime AS SINGLE
+    camTime = camTime + 0.016!
 
-    LINE (0, 16)-(EDITOR_SCREEN_W - 1, EDITOR_SCREEN_H - 17), &HFF0B0E14~&, BF
+    DIM cx AS SINGLE: cx = __EDITOR_HALF_W + SIN(camTime * 0.27!) * 72!
+    DIM cy AS SINGLE: cy = __EDITOR_HALF_H + COS(camTime * 0.19!) * 34!
+
+    LINE (0, 16)-(EDITOR_SCREEN_W - 1, EDITOR_SCREEN_H - 17), &HFF070A10~&, BF
+    VIEW SCREEN (0, 16)-(EDITOR_SCREEN_W - 1, EDITOR_SCREEN_H - 17)
+
+    DIM i AS LONG
+    DIM AS SINGLE depthFade, bright, twinkle, sx, sy, px, py
+    DIM AS LONG cr, cg, cb
+    DIM AS _UNSIGNED LONG tipCol, tailCol, haloCol
 
     FOR i = LBOUND(stars) TO UBOUND(stars)
-        IF stars(i).x < 0! _ORELSE stars(i).x >= EDITOR_SCREEN_W _ORELSE stars(i).y < 16! _ORELSE stars(i).y >= EDITOR_SCREEN_H - 16 THEN
-            stars(i).x = Math_GetRandomBetween(0, EDITOR_SCREEN_W - 1)
-            stars(i).y = Math_GetRandomBetween(16, EDITOR_SCREEN_H - 17)
-            stars(i).z = 4096!
-            stars(i).tint = _RGB32(Math_GetRandomBetween(90, 255), Math_GetRandomBetween(110, 255), Math_GetRandomBetween(140, 255))
-        END IF
+        IF stars(i).speed = 0! THEN
+            ' Distant twinkling dust layer
+            stars(i).phase = stars(i).phase + 0.025!
+            twinkle = 0.45! + 0.55! * SIN(stars(i).phase)
+            bright = (1.15! - stars(i).z) * 0.55! * twinkle
+            cr = _CLAMP(INT(stars(i).baseR * bright), 0, 255)
+            cg = _CLAMP(INT(stars(i).baseG * bright), 0, 255)
+            cb = _CLAMP(INT(stars(i).baseB * bright), 0, 255)
+            PSET (INT(stars(i).x), INT(stars(i).y)), _RGB32(cr, cg, cb)
+        ELSE
+            ' True 3D perspective warp star with velocity trail
+            stars(i).prevZ = stars(i).z
+            stars(i).z = stars(i).z - stars(i).speed
 
-        px = INT(stars(i).x)
-        py = INT(stars(i).y)
-        IF py >= 16 _ANDALSO py < EDITOR_SCREEN_H - 16 THEN
-            PSET (px, py), stars(i).tint
-        END IF
+            IF stars(i).z <= 0.04! THEN
+                __EditorUI_RespawnStar stars(i), _FALSE, _FALSE
+            END IF
 
-        stars(i).z = stars(i).z + 0.5!
-        stars(i).angle = stars(i).angle + 0.004!
-        zScale = stars(i).z / 4096!
-        stars(i).x = ((stars(i).x - __EDITOR_HALF_W) * zScale) + __EDITOR_HALF_W + COS(stars(i).angle * 0.5!) * 0.4!
-        stars(i).y = ((stars(i).y - __EDITOR_HALF_H) * zScale) + __EDITOR_HALF_H + SIN(stars(i).angle * 1.3!) * 0.4!
+            sx = cx + stars(i).x / stars(i).z
+            sy = cy + stars(i).y / stars(i).z
+
+            IF sx < -40! _ORELSE sx > EDITOR_SCREEN_W + 40! _ORELSE sy < -40! _ORELSE sy > EDITOR_SCREEN_H + 40! THEN
+                __EditorUI_RespawnStar stars(i), _FALSE, _FALSE
+                sx = cx + stars(i).x / stars(i).z
+                sy = cy + stars(i).y / stars(i).z
+            END IF
+
+            px = cx + stars(i).x / stars(i).prevZ
+            py = cy + stars(i).y / stars(i).prevZ
+
+            ' Smooth fade-in from far plane toward full intensity near camera
+            depthFade = 1! - stars(i).z
+            IF depthFade < 0! THEN depthFade = 0!
+            bright = 0.12! + (depthFade * depthFade) * 0.88!
+
+            cr = _CLAMP(INT(stars(i).baseR * bright), 0, 255)
+            cg = _CLAMP(INT(stars(i).baseG * bright), 0, 255)
+            cb = _CLAMP(INT(stars(i).baseB * bright), 0, 255)
+            tipCol = _RGB32(cr, cg, cb)
+            tailCol = _RGB32(cr \ 4, cg \ 4, cb \ 4)
+
+            LINE (px, py)-(sx, sy), tailCol
+            PSET (sx, sy), tipCol
+
+            ' Close stars get a crisp 2x2 core and subtle cross gleam
+            IF stars(i).z < 0.30! THEN
+                LINE (sx, sy)-(sx + 1, sy + 1), tipCol, BF
+                haloCol = _RGB32(cr \ 3, cg \ 3, cb \ 3)
+                PSET (sx - 1, sy), haloCol
+                PSET (sx + 2, sy), haloCol
+                PSET (sx, sy - 1), haloCol
+                PSET (sx, sy + 2), haloCol
+            ELSEIF stars(i).z < 0.55! THEN
+                PSET (sx + 1, sy), tipCol
+            END IF
+        END IF
     NEXT i
+
+    VIEW
 
     IF edState.ansiLogoImg < _INVALID_IMAGE THEN
         DIM logoX AS LONG: logoX = (EDITOR_SCREEN_W - _WIDTH(edState.ansiLogoImg)) \ 2
         _PUTIMAGE (logoX, 36), edState.ansiLogoImg
     END IF
 
-    ' Dark backdrop strip behind quick-action buttons
-    LINE (TUI_CellToPixelX(35) - 8, TUI_CellToPixelY(35) - 6)-(TUI_CellToPixelX(127) + 8, TUI_CellToPixelY(42) + 8), &HFF141920~&, BF
-    TUI_PanelEx 35, 35, 92, 8, "Get Started", _FALSE, _FALSE
+    TUI_Panel 35, 35, 92, 8, "Get Started", _FALSE
 
     DIM act AS LONG: act = EDITOR_ACT_NONE
     IF TUI_Button(37, 37, 21, "Open (Ctrl+O)") THEN act = EDITOR_ACT_OPEN
