@@ -77,7 +77,9 @@ FUNCTION TUI_TabBarEx (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2
     DIM i AS LONG
     FOR i = 1 TO tabCount
         tabStartX(i) = curX
-        DIM tabText AS STRING: tabText = tabCaptions(i)
+        DIM tabText AS STRING
+        DIM tabAccelKey AS LONG, tabAccelPos AS LONG
+        __TUI_ParseAccel tabCaptions(i), tabText, tabAccelKey, tabAccelPos
         DIM tabW AS LONG: tabW = LEN(tabText) + 4
         tabWidths(i) = tabW
         DIM innerW AS LONG: innerW = tabW - 2
@@ -99,6 +101,16 @@ FUNCTION TUI_TabBarEx (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2
             __TUI.widgetCount = __TUI.widgetCount + 1
             DIM thisId AS LONG: thisId = __TUI.widgetCount
             tabWidgetIds(i) = thisId
+            __TUI_ClaimPendingFocus thisId, _FALSE
+
+            IF __TUI_MatchAccel(tabAccelKey, _TRUE, _FALSE) THEN
+                IF selectedIdx <> i THEN
+                    selectedIdx = i
+                    changed = _TRUE
+                END IF
+                pendingFocusTab = i
+                __TUI.hasNavFocus = _TRUE
+            END IF
 
             DIM b AS Bounds2f
             Bounds2f_Set curX, y, curX + tabW - 0.001!, y + 1.999!, b
@@ -243,6 +255,9 @@ FUNCTION TUI_TabBarEx (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2
             __TUI_PrintAt curX + tabW - 1, y + 1, chV
             COLOR fgCol, bgCol
             __TUI_PrintAt curX + 1, y + 1, " " + tabText + " "
+            IF __TUI_ShouldShowAccel(_FALSE) _ANDALSO tabAccelPos >= 1 _ANDALSO tabAccelPos <= LEN(tabText) THEN
+                __TUI_DrawAccelMark curX + 1 + tabAccelPos, y + 1, MID$(tabText, tabAccelPos, 1), __TUI_AccelFg(bgCol, fgCol, _FALSE), bgCol
+            END IF
         END IF
 
         curX = curX + tabW + 1
@@ -389,6 +404,7 @@ FUNCTION TUI_ListViewEx (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS 
 
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
+    __TUI_ClaimPendingFocus thisId, _FALSE
     DIM itemActivated AS LONG
 
     IF h < 1 _ORELSE w < 3 THEN
@@ -918,6 +934,154 @@ FUNCTION TUI_Canvas (px AS LONG, py AS LONG, pw AS LONG, ph AS LONG, outLocalX A
     END IF
 END FUNCTION
 
+''' @brief Parses '&' mnemonic marker from rawText, returning stripped display text, uppercase ASCII key, and 1-based display index.
+''' @param rawText Input caption or label text (use '&&' for literal '&'; '&' before non-alphanumeric or EOL is literal).
+''' @param outDisplay Receives display text with accelerator marker removed and '&&' unescaped.
+''' @param outAccelKey Receives uppercase ASCII code (ASC_UPPER_A..Z or ASC_0..9), or 0 if none.
+''' @param outAccelPos Receives 1-based character position inside outDisplay, or 0 if none.
+SUB __TUI_ParseAccel (rawText AS STRING, outDisplay AS STRING, outAccelKey AS LONG, outAccelPos AS LONG)
+    outAccelKey = 0
+    outAccelPos = 0
+
+    IF INSTR(rawText, CHR$(_ASC_AMPERSAND)) = 0 THEN
+        outDisplay = rawText
+        EXIT SUB
+    END IF
+
+    DIM totalLen AS LONG: totalLen = LEN(rawText)
+    DIM disp AS STRING: disp = _STR_EMPTY
+    DIM idx AS LONG: idx = 1
+
+    DO WHILE idx <= totalLen
+        DIM chCode AS _UNSIGNED _BYTE: chCode = ASC(rawText, idx)
+        IF chCode = _ASC_AMPERSAND _ANDALSO idx < totalLen THEN
+            DIM nextCode AS _UNSIGNED _BYTE: nextCode = ASC(rawText, idx + 1)
+            IF nextCode = _ASC_AMPERSAND THEN
+                disp = disp + CHR$(_ASC_AMPERSAND)
+                idx = idx + 2
+            ELSEIF (nextCode >= ASC_UPPER_A _ANDALSO nextCode <= ASC_UPPER_Z) _ORELSE (nextCode >= ASC_LOWER_A _ANDALSO nextCode <= ASC_LOWER_Z) _ORELSE (nextCode >= ASC_0 _ANDALSO nextCode <= ASC_9) THEN
+                IF outAccelKey = 0 THEN
+                    IF nextCode >= ASC_LOWER_A _ANDALSO nextCode <= ASC_LOWER_Z THEN
+                        outAccelKey = nextCode - 32
+                    ELSE
+                        outAccelKey = nextCode
+                    END IF
+                    outAccelPos = LEN(disp) + 1
+                END IF
+                disp = disp + CHR$(nextCode)
+                idx = idx + 2
+            ELSE
+                disp = disp + CHR$(_ASC_AMPERSAND)
+                idx = idx + 1
+            END IF
+        ELSE
+            disp = disp + CHR$(chCode)
+            idx = idx + 1
+        END IF
+    LOOP
+
+    outDisplay = disp
+END SUB
+
+''' @brief Returns a caption string with '&' mnemonic markers stripped and '&&' unescaped to '&'.
+''' @param rawText Raw caption or label text containing optional '&' accelerator markers.
+''' @return Display text with accelerator markers removed.
+FUNCTION TUI_StripAccel (rawText AS STRING) AS STRING
+    DIM disp AS STRING
+    DIM accelKey AS LONG, accelPos AS LONG
+    __TUI_ParseAccel rawText, disp, accelKey, accelPos
+    TUI_StripAccel = disp
+END FUNCTION
+
+''' @brief Chooses a high-contrast foreground color for a highlighted mnemonic character.
+''' @param bgCol Background ARGB color behind the glyph.
+''' @param normalFg Standard text foreground ARGB color.
+''' @param isDisabled _TRUE if the owning control is disabled.
+''' @return Accelerator highlight ARGB color.
+FUNCTION __TUI_AccelFg (bgCol AS _UNSIGNED LONG, normalFg AS _UNSIGNED LONG, isDisabled AS _BYTE) AS _UNSIGNED LONG
+    IF isDisabled THEN
+        __TUI_AccelFg = normalFg
+    ELSEIF bgCol = TUI_THEME_ACTIVE_ACCENT _ORELSE bgCol = TUI_THEME_SEL_BG THEN
+        __TUI_AccelFg = TUI_THEME_ACTIVE_TEXT_FG
+    ELSE
+        __TUI_AccelFg = TUI_THEME_ACCEL_FG
+    END IF
+END FUNCTION
+
+''' @brief Reports whether mnemonic highlights and underlines should currently be drawn for a control.
+''' @param allowInPopup _TRUE for popup menu items (revealed while Alt is held or when opened via Alt).
+''' @return _TRUE when accelerators should be visually revealed, otherwise _FALSE.
+FUNCTION __TUI_ShouldShowAccel (allowInPopup AS _BYTE) AS _BYTE
+    SHARED __TUI AS __TUI_Context
+    IF __TUI_IsInputBlockedByModal THEN EXIT FUNCTION
+    IF allowInPopup THEN
+        __TUI_ShouldShowAccel = (__TUI.showAccel _ORELSE __TUI.altMenuActive)
+    ELSE
+        IF __TUI.menuOpen _ORELSE __TUI.prevMenuOpen THEN EXIT FUNCTION
+        __TUI_ShouldShowAccel = __TUI.showAccel
+    END IF
+END FUNCTION
+
+''' @brief Overdraws a single mnemonic character in highlight color with a 1-px underline at the cell bottom.
+''' @param cellX 1-based character column of the mnemonic character.
+''' @param cellY 1-based character row of the mnemonic character.
+''' @param ch Single character to redraw.
+''' @param accelFg Foreground ARGB color for both glyph and underline.
+''' @param bgCol Background ARGB color behind the glyph.
+SUB __TUI_DrawAccelMark (cellX AS LONG, cellY AS LONG, ch AS STRING, accelFg AS _UNSIGNED LONG, bgCol AS _UNSIGNED LONG)
+    SHARED __TUI AS __TUI_Context
+    IF LEN(ch) < 1 THEN EXIT SUB
+    __TUI_EnsureSurfaceDefaults
+    COLOR accelFg, bgCol
+    __TUI_PrintAt cellX, cellY, LEFT$(ch, 1)
+    DIM px AS LONG: px = __TUI.originX + (cellX - 1) * __TUI.cellW
+    DIM py AS LONG: py = __TUI.originY + (cellY - 1) * __TUI.cellH + __TUI.cellH - 1
+    LINE (px, py)-(px + __TUI.cellW - 1, py), accelFg
+END SUB
+
+''' @brief Checks and consumes a pending keyboard event matching an accelerator key under modal and menu gating.
+''' @param accelKey Uppercase ASCII key code (ASC_UPPER_A..Z or ASC_0..9).
+''' @param requireAlt _TRUE for Alt+key accelerators (rejecting Ctrl/AltGr and Shift), _FALSE for plain popup menu keys.
+''' @param allowWhileMenuOpen _TRUE for menu bar switching and popup menu item selection.
+''' @return _TRUE if the accelerator matched and consumed the key, otherwise _FALSE.
+FUNCTION __TUI_MatchAccel (accelKey AS LONG, requireAlt AS _BYTE, allowWhileMenuOpen AS _BYTE) AS _BYTE
+    SHARED __TUI AS __TUI_Context
+    IF accelKey = 0 _ORELSE __TUI_IsInputBlockedByModal THEN EXIT FUNCTION
+    IF NOT allowWhileMenuOpen _ANDALSO (__TUI.menuOpen _ORELSE __TUI.prevMenuOpen) THEN EXIT FUNCTION
+
+    DIM k AS LONG: k = Input_PeekKeyboardKey
+    IF k = 0 THEN EXIT FUNCTION
+
+    IF requireAlt THEN
+        IF NOT Input_IsAltDown _ORELSE Input_IsCtrlDown _ORELSE Input_IsShiftDown THEN EXIT FUNCTION
+    ELSE
+        IF Input_IsAltDown _ORELSE Input_IsCtrlDown THEN EXIT FUNCTION
+    END IF
+
+    DIM normK AS LONG: normK = k
+    IF normK >= ASC_LOWER_A _ANDALSO normK <= ASC_LOWER_Z THEN normK = normK - 32
+    IF normK <> accelKey THEN EXIT FUNCTION
+
+    Input_ConsumeKeyboardKey
+    IF requireAlt THEN TUI_ClearTextInputFocus
+    __TUI_MatchAccel = _TRUE
+END FUNCTION
+
+''' @brief Claims a deferred focus request produced by a preceding non-focusable control's accelerator.
+''' @param thisId Widget ID of the current enabled focusable control.
+''' @param isTextInput _TRUE when this widget is a TUI_TextInput that should also enter editing mode.
+SUB __TUI_ClaimPendingFocus (thisId AS LONG, isTextInput AS _BYTE)
+    SHARED __TUI AS __TUI_Context
+    IF NOT __TUI.pendingFocusNext THEN EXIT SUB
+    __TUI.focusedId = thisId
+    __TUI.hasNavFocus = _TRUE
+    __TUI.pendingFocusNext = _FALSE
+    IF isTextInput THEN
+        __TUI.activeTextInputId = thisId
+        __TUI.textInputActive = _TRUE
+    END IF
+END SUB
+
 ''' @brief Internal helper rendering text at 1-based cell coordinates with the bound UI font and background fill.
 ''' @param cellX 1-based character column.
 ''' @param cellY 1-based character row.
@@ -959,7 +1123,10 @@ SUB TUI_Begin ()
     __TUI.modalLastWidgetId = 0
     __TUI.textInputActive = _FALSE
     __TUI.hotMenuIdx = 0
+    __TUI.prevMenuOpen = __TUI.menuOpen
     __TUI.menuOpen = _FALSE
+    __TUI.pendingFocusNext = _FALSE
+    __TUI.showAccel = (Input_IsAltDown _ANDALSO NOT Input_IsCtrlDown)
     __TUI.lastWidgetDisabled = _FALSE
     __TUI.helpText = _STR_EMPTY
     __TUI.helpPriority = 0
@@ -1068,6 +1235,8 @@ SUB TUI_End ()
         __TUI.activePart = 0
     END IF
 
+    __TUI.pendingFocusNext = _FALSE
+
     IF __TUI.savedFont > 0 THEN _FONT __TUI.savedFont
     IF __TUI.savedDest <> _INVALID_IMAGE THEN _DEST __TUI.savedDest
 
@@ -1128,6 +1297,7 @@ SUB TUI_ModalBegin ()
     SHARED __TUI AS __TUI_Context
     __TUI.inModal = _TRUE
     __TUI.modalFirstWidgetId = __TUI.widgetCount + 1
+    __TUI.pendingFocusNext = _FALSE
     __TUI.helpText = _STR_EMPTY
     __TUI.helpPriority = 0
 END SUB
@@ -1137,6 +1307,7 @@ SUB TUI_ModalEnd ()
     SHARED __TUI AS __TUI_Context
     __TUI.modalLastWidgetId = __TUI.widgetCount
     __TUI.inModal = _FALSE
+    __TUI.pendingFocusNext = _FALSE
     IF __TUI.mouseClickedL THEN TUI_ConsumeClick
     IF __TUI.mouseClickedR THEN
         __TUI.mouseClickedR = _FALSE
@@ -1207,10 +1378,14 @@ END FUNCTION
 ''' @param isSunken _TRUE if button is pressed or actively toggled, _FALSE if raised.
 ''' @param isFocused _TRUE to draw double-line border for focused button, _FALSE for single-line.
 ''' @param bgCol Background color index.
+''' @param accelPos 1-based mnemonic character position inside display text (0 = none).
+''' @param showAccel _TRUE to reveal highlighted mnemonic character with underline.
+''' @param isDisabled _TRUE when drawing a disabled button.
+''' @param bgCol Background color index.
 ''' @param fgCol Caption text color index.
 ''' @param hiCol Highlight border color index (simulated top-left light).
 ''' @param loCol Shadow border color index (simulated bottom-right shadow).
-SUB __TUI_DrawButton (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isSunken AS _BYTE, isFocused AS _BYTE, bgCol AS _UNSIGNED LONG, fgCol AS _UNSIGNED LONG, hiCol AS _UNSIGNED LONG, loCol AS _UNSIGNED LONG)
+SUB __TUI_DrawButton (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isSunken AS _BYTE, isFocused AS _BYTE, accelPos AS LONG, showAccel AS _BYTE, isDisabled AS _BYTE, bgCol AS _UNSIGNED LONG, fgCol AS _UNSIGNED LONG, hiCol AS _UNSIGNED LONG, loCol AS _UNSIGNED LONG)
     DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
     DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
     DIM innerW AS LONG: innerW = _MAX(1, w - 2)
@@ -1271,6 +1446,12 @@ SUB __TUI_DrawButton (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isSunken 
     __TUI_PrintAt x, y + 1, CHR$(chV)
     COLOR fgCol, bgCol
     __TUI_PrintAt x + 1, y + 1, faceStr
+    IF showAccel _ANDALSO NOT isDisabled _ANDALSO accelPos >= 1 _ANDALSO accelPos <= LEN(text) THEN
+        DIM markCol AS LONG: markCol = lPad + accelPos
+        IF markCol >= 1 _ANDALSO markCol <= innerW THEN
+            __TUI_DrawAccelMark x + markCol, y + 1, MID$(text, accelPos, 1), __TUI_AccelFg(bgCol, fgCol, _FALSE), bgCol
+        END IF
+    END IF
     COLOR brCol, bgCol
     __TUI_PrintAt x + w - 1, y + 1, CHR$(chV)
 
@@ -1293,15 +1474,20 @@ END SUB
 FUNCTION TUI_ButtonEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isDisabled AS _BYTE) AS _BYTE
     SHARED __TUI AS __TUI_Context
 
+    DIM dispText AS STRING
+    DIM accelKey AS LONG, accelPos AS LONG
+    __TUI_ParseAccel text, dispText, accelKey, accelPos
+
     IF isDisabled THEN
         __TUI.lastWidgetDisabled = _TRUE
-        __TUI_DrawButton x, y, w, text, _FALSE, _FALSE, TUI_THEME_SURFACE_BG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG
+        __TUI_DrawButton x, y, w, dispText, _FALSE, _FALSE, 0, _FALSE, _TRUE, TUI_THEME_SURFACE_BG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG
         EXIT FUNCTION
     END IF
 
     __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
+    __TUI_ClaimPendingFocus thisId, _FALSE
     DIM isClicked AS _BYTE
 
     ' Hit detection across all 3 lines
@@ -1335,20 +1521,28 @@ FUNCTION TUI_ButtonEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isDisabl
         __TUI.navConfirm = _FALSE
         Input_ConsumeKeyboardKey
     END IF
+
+    IF NOT isClicked _ANDALSO __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
+        isClicked = _TRUE
+        __TUI.focusedId = thisId
+        __TUI.hasNavFocus = _TRUE
+        isFocused = _TRUE
+    END IF
     DIM hasFocusRing AS _BYTE: hasFocusRing = (isFocused _ANDALSO __TUI.hasNavFocus)
+    DIM showAccel AS _BYTE: showAccel = __TUI_ShouldShowAccel(_FALSE)
 
     ' Button is pressed (sunken) when held down by mouse while hovering, or during keyboard confirmation
     DIM isPressed AS _BYTE
     isPressed = ((__TUI.activeId = thisId _ANDALSO __TUI.mouseDownL _ANDALSO isHovered) _ORELSE isClicked)
 
     IF isPressed THEN
-        __TUI_DrawButton x, y, w, text, _TRUE, hasFocusRing, TUI_THEME_CTRL_BG, TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+        __TUI_DrawButton x, y, w, dispText, _TRUE, hasFocusRing, accelPos, showAccel, _FALSE, TUI_THEME_CTRL_BG, TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
     ELSEIF isHovered THEN
-        __TUI_DrawButton x, y, w, text, _FALSE, hasFocusRing, TUI_THEME_CTRL_HOVER_BG, TUI_THEME_CTRL_HOVER_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+        __TUI_DrawButton x, y, w, dispText, _FALSE, hasFocusRing, accelPos, showAccel, _FALSE, TUI_THEME_CTRL_HOVER_BG, TUI_THEME_CTRL_HOVER_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
     ELSEIF hasFocusRing THEN
-        __TUI_DrawButton x, y, w, text, _FALSE, _TRUE, TUI_THEME_FOCUS_BG, TUI_THEME_FOCUS_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+        __TUI_DrawButton x, y, w, dispText, _FALSE, _TRUE, accelPos, showAccel, _FALSE, TUI_THEME_FOCUS_BG, TUI_THEME_FOCUS_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
     ELSE
-        __TUI_DrawButton x, y, w, text, _FALSE, _FALSE, TUI_THEME_CTRL_BG, TUI_THEME_CTRL_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+        __TUI_DrawButton x, y, w, dispText, _FALSE, _FALSE, accelPos, showAccel, _FALSE, TUI_THEME_CTRL_BG, TUI_THEME_CTRL_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
     END IF
 
     TUI_ButtonEx = isClicked
@@ -1379,15 +1573,20 @@ END FUNCTION
 FUNCTION TUI_ToggleButtonColorEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isToggled AS _BYTE, isDisabled AS _BYTE, onBg AS _UNSIGNED LONG, onFg AS _UNSIGNED LONG, onHoverBg AS _UNSIGNED LONG, onHoverFg AS _UNSIGNED LONG) AS _BYTE
     SHARED __TUI AS __TUI_Context
 
+    DIM dispText AS STRING
+    DIM accelKey AS LONG, accelPos AS LONG
+    __TUI_ParseAccel text, dispText, accelKey, accelPos
+
     IF isDisabled THEN
         __TUI.lastWidgetDisabled = _TRUE
-        __TUI_DrawButton x, y, w, text, isToggled, _FALSE, TUI_THEME_SURFACE_BG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG
+        __TUI_DrawButton x, y, w, dispText, isToggled, _FALSE, 0, _FALSE, _TRUE, TUI_THEME_SURFACE_BG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG
         EXIT FUNCTION
     END IF
 
     __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
+    __TUI_ClaimPendingFocus thisId, _FALSE
     DIM isClicked AS _BYTE
 
     DIM b AS Bounds2f
@@ -1417,7 +1616,15 @@ FUNCTION TUI_ToggleButtonColorEx (x AS LONG, y AS LONG, w AS LONG, text AS STRIN
         __TUI.navConfirm = _FALSE
         Input_ConsumeKeyboardKey
     END IF
+
+    IF NOT isClicked _ANDALSO __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
+        isClicked = _TRUE
+        __TUI.focusedId = thisId
+        __TUI.hasNavFocus = _TRUE
+        isFocused = _TRUE
+    END IF
     DIM hasFocusRing AS _BYTE: hasFocusRing = (isFocused _ANDALSO __TUI.hasNavFocus)
+    DIM showAccel AS _BYTE: showAccel = __TUI_ShouldShowAccel(_FALSE)
 
     DIM isPressed AS _BYTE
     isPressed = ((__TUI.activeId = thisId _ANDALSO __TUI.mouseDownL _ANDALSO isHovered) _ORELSE isClicked)
@@ -1425,22 +1632,22 @@ FUNCTION TUI_ToggleButtonColorEx (x AS LONG, y AS LONG, w AS LONG, text AS STRIN
 
     IF isPressed THEN
         IF isToggled THEN
-            __TUI_DrawButton x, y, w, text, _TRUE, hasFocusRing, onHoverBg, onHoverFg, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+            __TUI_DrawButton x, y, w, dispText, _TRUE, hasFocusRing, accelPos, showAccel, _FALSE, onHoverBg, onHoverFg, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
         ELSE
-            __TUI_DrawButton x, y, w, text, _TRUE, hasFocusRing, TUI_THEME_CTRL_BG, TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+            __TUI_DrawButton x, y, w, dispText, _TRUE, hasFocusRing, accelPos, showAccel, _FALSE, TUI_THEME_CTRL_BG, TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
         END IF
     ELSEIF isHovered THEN
         IF isToggled THEN
-            __TUI_DrawButton x, y, w, text, showSunken, hasFocusRing, onHoverBg, onHoverFg, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+            __TUI_DrawButton x, y, w, dispText, showSunken, hasFocusRing, accelPos, showAccel, _FALSE, onHoverBg, onHoverFg, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
         ELSE
-            __TUI_DrawButton x, y, w, text, showSunken, hasFocusRing, TUI_THEME_CTRL_HOVER_BG, TUI_THEME_CTRL_HOVER_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+            __TUI_DrawButton x, y, w, dispText, showSunken, hasFocusRing, accelPos, showAccel, _FALSE, TUI_THEME_CTRL_HOVER_BG, TUI_THEME_CTRL_HOVER_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
         END IF
     ELSEIF isToggled THEN
-        __TUI_DrawButton x, y, w, text, _TRUE, hasFocusRing, onBg, onFg, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+        __TUI_DrawButton x, y, w, dispText, _TRUE, hasFocusRing, accelPos, showAccel, _FALSE, onBg, onFg, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
     ELSEIF hasFocusRing THEN
-        __TUI_DrawButton x, y, w, text, _FALSE, _TRUE, TUI_THEME_FOCUS_BG, TUI_THEME_FOCUS_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+        __TUI_DrawButton x, y, w, dispText, _FALSE, _TRUE, accelPos, showAccel, _FALSE, TUI_THEME_FOCUS_BG, TUI_THEME_FOCUS_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
     ELSE
-        __TUI_DrawButton x, y, w, text, _FALSE, _FALSE, TUI_THEME_CTRL_BG, TUI_THEME_CTRL_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+        __TUI_DrawButton x, y, w, dispText, _FALSE, _FALSE, accelPos, showAccel, _FALSE, TUI_THEME_CTRL_BG, TUI_THEME_CTRL_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
     END IF
 
     TUI_ToggleButtonColorEx = isClicked
@@ -1485,9 +1692,18 @@ FUNCTION TUI_ProgressBar (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, max
 
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
+    __TUI_ClaimPendingFocus thisId, _FALSE
     DIM targetVal AS LONG: targetVal = -1&
 
-    DIM labelLen AS LONG: labelLen = LEN(label)
+    DIM dispLabel AS STRING
+    DIM accelKey AS LONG, accelPos AS LONG
+    __TUI_ParseAccel label, dispLabel, accelKey, accelPos
+    IF __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
+        __TUI.focusedId = thisId
+        __TUI.hasNavFocus = _TRUE
+    END IF
+
+    DIM labelLen AS LONG: labelLen = LEN(dispLabel)
     DIM barStart AS LONG
     IF labelLen > 0 THEN
         barStart = x + labelLen + 1
@@ -1608,14 +1824,22 @@ FUNCTION TUI_ProgressBar (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, max
     DIM hasFocusRing AS _BYTE: hasFocusRing = (isFocused _ANDALSO __TUI.hasNavFocus)
     DIM mutedFg AS _UNSIGNED LONG: mutedFg = __TUI_MutedFg(origBg)
     IF labelLen > 0 THEN
+        DIM pbLblFg AS _UNSIGNED LONG, pbLblBg AS _UNSIGNED LONG
         IF hasFocusRing THEN
-            COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG
+            pbLblFg = TUI_THEME_FOCUS_FG
+            pbLblBg = TUI_THEME_FOCUS_BG
         ELSEIF isHovered THEN
-            COLOR TUI_THEME_TEXT_BRIGHT_FG, origBg
+            pbLblFg = TUI_THEME_TEXT_BRIGHT_FG
+            pbLblBg = origBg
         ELSE
-            COLOR origFg, origBg
+            pbLblFg = origFg
+            pbLblBg = origBg
         END IF
-        __TUI_PrintAt x, y, label
+        COLOR pbLblFg, pbLblBg
+        __TUI_PrintAt x, y, dispLabel
+        IF __TUI_ShouldShowAccel(_FALSE) _ANDALSO accelPos >= 1 _ANDALSO accelPos <= labelLen THEN
+            __TUI_DrawAccelMark x + accelPos - 1, y, MID$(dispLabel, accelPos, 1), __TUI_AccelFg(pbLblBg, pbLblFg, _FALSE), pbLblBg
+        END IF
         COLOR origFg, origBg
         __TUI_PrintAt x + labelLen, y, " "
     END IF
@@ -1715,9 +1939,18 @@ FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, minVal A
 
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
+    __TUI_ClaimPendingFocus thisId, _FALSE
     DIM updatedVal AS SINGLE: updatedVal = curVal
 
-    DIM labelLen AS LONG: labelLen = LEN(label)
+    DIM dispLabel AS STRING
+    DIM accelKey AS LONG, accelPos AS LONG
+    __TUI_ParseAccel label, dispLabel, accelKey, accelPos
+    IF __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
+        __TUI.focusedId = thisId
+        __TUI.hasNavFocus = _TRUE
+    END IF
+
+    DIM labelLen AS LONG: labelLen = LEN(dispLabel)
     DIM barStart AS LONG: barStart = x + labelLen + 1
     DIM innerW AS LONG: innerW = _MAX(1, w - 4)
     DIM xTrack AS LONG: xTrack = barStart + 2
@@ -1840,14 +2073,22 @@ FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, minVal A
     DIM hasFocusRing AS _BYTE: hasFocusRing = (isFocused _ANDALSO __TUI.hasNavFocus)
     DIM mutedFg AS _UNSIGNED LONG: mutedFg = __TUI_MutedFg(origBg)
     IF labelLen > 0 THEN
+        DIM slLblFg AS _UNSIGNED LONG, slLblBg AS _UNSIGNED LONG
         IF hasFocusRing THEN
-            COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG
+            slLblFg = TUI_THEME_FOCUS_FG
+            slLblBg = TUI_THEME_FOCUS_BG
         ELSEIF isHovered THEN
-            COLOR TUI_THEME_TEXT_BRIGHT_FG, origBg
+            slLblFg = TUI_THEME_TEXT_BRIGHT_FG
+            slLblBg = origBg
         ELSE
-            COLOR origFg, origBg
+            slLblFg = origFg
+            slLblBg = origBg
         END IF
-        __TUI_PrintAt x, y, label
+        COLOR slLblFg, slLblBg
+        __TUI_PrintAt x, y, dispLabel
+        IF __TUI_ShouldShowAccel(_FALSE) _ANDALSO accelPos >= 1 _ANDALSO accelPos <= labelLen THEN
+            __TUI_DrawAccelMark x + accelPos - 1, y, MID$(dispLabel, accelPos, 1), __TUI_AccelFg(slLblBg, slLblFg, _FALSE), slLblBg
+        END IF
         COLOR origFg, origBg
         __TUI_PrintAt x + labelLen, y, " "
     END IF
@@ -1952,12 +2193,20 @@ END FUNCTION
 ''' @param isDoubleBorder _TRUE for double-line border, _FALSE for single-line.
 ''' @param isOpaque _TRUE to fill interior with background spaces, _FALSE for transparent.
 SUB TUI_PanelEx (x AS LONG, y AS LONG, w AS LONG, h AS LONG, title AS STRING, isDoubleBorder AS _BYTE, isOpaque AS _BYTE)
+    SHARED __TUI AS __TUI_Context
     DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
     DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
 
     IF w < 2 _ORELSE h < 2 THEN
         COLOR origFg, origBg
         EXIT SUB
+    END IF
+
+    DIM dispTitle AS STRING
+    DIM accelKey AS LONG, accelPos AS LONG
+    __TUI_ParseAccel title, dispTitle, accelKey, accelPos
+    IF __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
+        __TUI.pendingFocusNext = _TRUE
     END IF
 
     DIM innerW AS LONG: innerW = w - 2
@@ -1977,11 +2226,13 @@ SUB TUI_PanelEx (x AS LONG, y AS LONG, w AS LONG, h AS LONG, title AS STRING, is
         chTL = 218: chTR = 191: chBL = 192: chBR = 217: chH = 196: chV = 179
     END IF
 
+    DIM hasTitle AS _BYTE
     DIM topBar AS STRING
-    IF LEN(title) > 0 _ANDALSO innerW > LEN(title) + 2 THEN
-        DIM tStr AS STRING: tStr = " " + title + " "
+    IF LEN(dispTitle) > 0 _ANDALSO innerW > LEN(dispTitle) + 2 THEN
+        DIM tStr AS STRING: tStr = " " + dispTitle + " "
         DIM rLen AS LONG: rLen = innerW - 1 - LEN(tStr)
         topBar = CHR$(chH) + tStr + STRING$(rLen, chH)
+        hasTitle = _TRUE
     ELSE
         topBar = STRING$(innerW, chH)
     END IF
@@ -1994,6 +2245,9 @@ SUB TUI_PanelEx (x AS LONG, y AS LONG, w AS LONG, h AS LONG, title AS STRING, is
     ' Top border
     COLOR TUI_THEME_BORDER_HI, panelBg
     __TUI_PrintAt x, y, CHR$(chTL) + topBar
+    IF hasTitle _ANDALSO __TUI_ShouldShowAccel(_FALSE) _ANDALSO accelPos >= 1 _ANDALSO accelPos <= LEN(dispTitle) THEN
+        __TUI_DrawAccelMark x + 2 + accelPos, y, MID$(dispTitle, accelPos, 1), __TUI_AccelFg(panelBg, TUI_THEME_BORDER_HI, _FALSE), panelBg
+    END IF
     COLOR TUI_THEME_BORDER_LO, panelBg
     __TUI_PrintAt x + w - 1, y, CHR$(chTR)
 
@@ -2062,6 +2316,7 @@ FUNCTION TUI_ScrollBarVEx (x AS LONG, y AS LONG, h AS LONG, offset AS LONG, page
     DIM trackLen AS LONG: trackLen = _MAX(1, h - 2)
 
     DIM isDisabled AS _BYTE: isDisabled = (totalSize <= pageSize)
+    IF NOT isDisabled THEN __TUI_ClaimPendingFocus thisId, _FALSE
     DIM thumbLen AS LONG
     DIM travelLen AS LONG
     DIM thumbStart AS LONG
@@ -2304,6 +2559,7 @@ FUNCTION TUI_ScrollBarHEx (x AS LONG, y AS LONG, w AS LONG, offset AS LONG, page
     DIM trackLen AS LONG: trackLen = _MAX(1, w - 2)
 
     DIM isDisabled AS _BYTE: isDisabled = (totalSize <= pageSize)
+    IF NOT isDisabled THEN __TUI_ClaimPendingFocus thisId, _FALSE
     DIM thumbLen AS LONG
     DIM travelLen AS LONG
     DIM thumbStart AS LONG
@@ -2524,9 +2780,18 @@ END FUNCTION
 ''' @param fgCol Foreground ARGB color.
 ''' @param bgCol Background ARGB color.
 SUB TUI_Label (x AS LONG, y AS LONG, w AS LONG, text AS STRING, fgCol AS _UNSIGNED LONG, bgCol AS _UNSIGNED LONG)
+    SHARED __TUI AS __TUI_Context
     DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
     DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
-    DIM outText AS STRING: outText = text
+
+    DIM dispText AS STRING
+    DIM accelKey AS LONG, accelPos AS LONG
+    __TUI_ParseAccel text, dispText, accelKey, accelPos
+    IF __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
+        __TUI.pendingFocusNext = _TRUE
+    END IF
+
+    DIM outText AS STRING: outText = dispText
 
     IF w > 0 THEN
         IF LEN(outText) > w THEN
@@ -2538,6 +2803,9 @@ SUB TUI_Label (x AS LONG, y AS LONG, w AS LONG, text AS STRING, fgCol AS _UNSIGN
 
     COLOR fgCol, bgCol
     __TUI_PrintAt x, y, outText
+    IF __TUI_ShouldShowAccel(_FALSE) _ANDALSO accelPos >= 1 _ANDALSO accelPos <= LEN(dispText) _ANDALSO (w <= 0 _ORELSE accelPos <= w) THEN
+        __TUI_DrawAccelMark x + accelPos - 1, y, MID$(dispText, accelPos, 1), __TUI_AccelFg(bgCol, fgCol, _FALSE), bgCol
+    END IF
     COLOR origFg, origBg
 END SUB
 
@@ -2588,12 +2856,26 @@ FUNCTION TUI_MenuBar (y AS LONG, cols AS LONG, titles() AS STRING, titleCount AS
     DIM AS LONG i, itemW
     DIM isHover AS _BYTE
     DIM b AS Bounds2f
-    DIM caption AS STRING
+    DIM dispTitle AS STRING, caption AS STRING
+    DIM accelKey AS LONG, accelPos AS LONG
+    DIM mbFg AS _UNSIGNED LONG, mbBg AS _UNSIGNED LONG
+    DIM showMbAccel AS _BYTE: showMbAccel = (__TUI.showAccel _ANDALSO NOT __TUI_IsInputBlockedByModal)
 
     FOR i = 1 TO titleCount
-        caption = " " + titles(i) + " "
+        __TUI_ParseAccel titles(i), dispTitle, accelKey, accelPos
+        caption = " " + dispTitle + " "
         itemW = LEN(caption)
         outTitleCols(i) = curX
+
+        IF __TUI_MatchAccel(accelKey, _TRUE, _TRUE) THEN
+            IF openIdx = i THEN
+                openIdx = 0
+                __TUI.altMenuActive = _FALSE
+            ELSE
+                openIdx = i
+                __TUI.altMenuActive = _TRUE
+            END IF
+        END IF
 
         Bounds2f_Set curX, y, curX + itemW - 0.001!, y + 0.999!, b
         isHover = _FALSE
@@ -2609,6 +2891,7 @@ FUNCTION TUI_MenuBar (y AS LONG, cols AS LONG, titles() AS STRING, titleCount AS
                 ELSE
                     openIdx = i
                 END IF
+                __TUI.altMenuActive = _FALSE
                 TUI_ConsumeClick
             ELSEIF openIdx > 0 _ANDALSO openIdx <> i THEN
                 openIdx = i
@@ -2616,13 +2899,20 @@ FUNCTION TUI_MenuBar (y AS LONG, cols AS LONG, titles() AS STRING, titleCount AS
         END IF
 
         IF openIdx = i THEN
-            COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_ACTIVE_ACCENT
+            mbFg = TUI_THEME_ACTIVE_TEXT_FG
+            mbBg = TUI_THEME_ACTIVE_ACCENT
         ELSEIF isHover THEN
-            COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG
+            mbFg = TUI_THEME_CTRL_HOVER_FG
+            mbBg = TUI_THEME_CTRL_HOVER_BG
         ELSE
-            COLOR TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_CHROME_BG
+            mbFg = TUI_THEME_TEXT_BRIGHT_FG
+            mbBg = TUI_THEME_CHROME_BG
         END IF
+        COLOR mbFg, mbBg
         __TUI_PrintAt curX, y, caption
+        IF showMbAccel _ANDALSO accelPos >= 1 _ANDALSO accelPos <= LEN(dispTitle) THEN
+            __TUI_DrawAccelMark curX + accelPos, y, MID$(dispTitle, accelPos, 1), __TUI_AccelFg(mbBg, mbFg, _FALSE), mbBg
+        END IF
         curX = curX + itemW
     NEXT i
 
@@ -2649,6 +2939,7 @@ FUNCTION TUI_MenuBar (y AS LONG, cols AS LONG, titles() AS STRING, titleCount AS
     END IF
 
     __TUI.menuOpen = (openIdx > 0)
+    IF openIdx = 0 THEN __TUI.altMenuActive = _FALSE
     COLOR origFg, origBg
     TUI_MenuBar = (openIdx <> prevOpen)
 END FUNCTION
@@ -2675,9 +2966,17 @@ FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS 
     DIM AS LONG i, maxW, boxW, boxH, rowY, tries
     DIM isItemDisabled AS _BYTE
     DIM hasEnabled AS _BYTE
+    REDIM dispItems(1 TO itemCount) AS STRING
+    REDIM accelKeys(1 TO itemCount) AS LONG
+    REDIM accelPosArr(1 TO itemCount) AS LONG
     FOR i = 1 TO itemCount
-        IF LEN(items(i)) > maxW THEN maxW = LEN(items(i))
-        IF items(i) <> "-" _ANDALSO (disabledMask AND _SHL(1~&, i - 1)) = 0 THEN hasEnabled = _TRUE
+        IF items(i) = "-" THEN
+            dispItems(i) = "-"
+        ELSE
+            __TUI_ParseAccel items(i), dispItems(i), accelKeys(i), accelPosArr(i)
+            IF LEN(dispItems(i)) > maxW THEN maxW = LEN(dispItems(i))
+            IF (disabledMask AND _SHL(1~&, i - 1)) = 0 THEN hasEnabled = _TRUE
+        END IF
     NEXT i
     IF maxW < 8 THEN maxW = 8
     boxW = maxW + 4
@@ -2701,6 +3000,7 @@ FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS 
     DIM k AS LONG: k = Input_PeekKeyboardKey
     IF k = INPUT_KEY_ESCAPE THEN
         Input_ConsumeKeyboardKey
+        __TUI.altMenuActive = _FALSE
         TUI_MenuPopupEx = -1
         EXIT FUNCTION
     ELSEIF hasEnabled _ANDALSO k = INPUT_KEY_UP THEN
@@ -2722,9 +3022,21 @@ FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS 
     ELSEIF hasEnabled _ANDALSO k = INPUT_KEY_ENTER THEN
         Input_ConsumeKeyboardKey
         IF selectedIdx >= 1 _ANDALSO selectedIdx <= itemCount _ANDALSO items(selectedIdx) <> "-" _ANDALSO (disabledMask AND _SHL(1~&, selectedIdx - 1)) = 0 THEN
+            __TUI.altMenuActive = _FALSE
             TUI_MenuPopupEx = selectedIdx
             EXIT FUNCTION
         END IF
+    ELSEIF hasEnabled _ANDALSO k <> 0 THEN
+        FOR i = 1 TO itemCount
+            IF items(i) <> "-" _ANDALSO (disabledMask AND _SHL(1~&, i - 1)) = 0 _ANDALSO accelKeys(i) <> 0 THEN
+                IF __TUI_MatchAccel(accelKeys(i), _FALSE, _TRUE) THEN
+                    selectedIdx = i
+                    __TUI.altMenuActive = _FALSE
+                    TUI_MenuPopupEx = i
+                    EXIT FUNCTION
+                END IF
+            END IF
+        NEXT i
     END IF
 
     ' Draw popup frame
@@ -2735,6 +3047,8 @@ FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS 
     DIM b AS Bounds2f
     DIM isHover AS _BYTE
     DIM itemText AS STRING
+    DIM itemFg AS _UNSIGNED LONG, itemBg AS _UNSIGNED LONG
+    DIM showPopupAccel AS _BYTE: showPopupAccel = __TUI_ShouldShowAccel(_TRUE)
     DIM result AS LONG: result = 0
 
     FOR i = 1 TO itemCount
@@ -2762,15 +3076,22 @@ FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS 
             __TUI_PrintAt x, rowY, __TUI_GLYPH_VLINE
             __TUI_PrintAt x + boxW - 1, rowY, __TUI_GLYPH_VLINE
 
-            itemText = " " + items(i) + SPACE$(boxW - 3 - LEN(items(i)))
+            itemText = " " + dispItems(i) + SPACE$(boxW - 3 - LEN(dispItems(i)))
             IF isItemDisabled THEN
-                COLOR TUI_THEME_MUTED_ON_CHROME_FG, TUI_THEME_CHROME_BG
+                itemFg = TUI_THEME_MUTED_ON_CHROME_FG
+                itemBg = TUI_THEME_CHROME_BG
             ELSEIF selectedIdx = i THEN
-                COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_ACTIVE_ACCENT
+                itemFg = TUI_THEME_ACTIVE_TEXT_FG
+                itemBg = TUI_THEME_ACTIVE_ACCENT
             ELSE
-                COLOR TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_CHROME_BG
+                itemFg = TUI_THEME_TEXT_BRIGHT_FG
+                itemBg = TUI_THEME_CHROME_BG
             END IF
+            COLOR itemFg, itemBg
             __TUI_PrintAt x + 1, rowY, itemText
+            IF showPopupAccel _ANDALSO NOT isItemDisabled _ANDALSO accelPosArr(i) >= 1 _ANDALSO accelPosArr(i) <= LEN(dispItems(i)) THEN
+                __TUI_DrawAccelMark x + 1 + accelPosArr(i), rowY, MID$(dispItems(i), accelPosArr(i), 1), __TUI_AccelFg(itemBg, itemFg, _FALSE), itemBg
+            END IF
         END IF
     NEXT i
 
@@ -2784,6 +3105,7 @@ FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS 
         END IF
     END IF
 
+    IF result <> 0 THEN __TUI.altMenuActive = _FALSE
     COLOR origFg, origBg
     TUI_MenuPopupEx = result
 END FUNCTION
@@ -2811,9 +3133,13 @@ FUNCTION TUI_Checkbox (x AS LONG, y AS LONG, text AS STRING, isChecked AS _BYTE,
     DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
     DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
 
+    DIM dispText AS STRING
+    DIM accelKey AS LONG, accelPos AS LONG
+    __TUI_ParseAccel text, dispText, accelKey, accelPos
+
     DIM markStr AS STRING
     IF isChecked THEN markStr = "[x] " ELSE markStr = "[ ] "
-    DIM fullText AS STRING: fullText = markStr + text
+    DIM fullText AS STRING: fullText = markStr + dispText
 
     IF isDisabled THEN
         __TUI.lastWidgetDisabled = _TRUE
@@ -2826,6 +3152,7 @@ FUNCTION TUI_Checkbox (x AS LONG, y AS LONG, text AS STRING, isChecked AS _BYTE,
     __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
+    __TUI_ClaimPendingFocus thisId, _FALSE
     DIM toggled AS _BYTE
 
     DIM b AS Bounds2f
@@ -2856,17 +3183,33 @@ FUNCTION TUI_Checkbox (x AS LONG, y AS LONG, text AS STRING, isChecked AS _BYTE,
         Input_ConsumeKeyboardKey
     END IF
 
-    IF isFocused _ANDALSO __TUI.hasNavFocus THEN
-        COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG
-    ELSEIF isHover THEN
-        COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG
-    ELSEIF isChecked THEN
-        COLOR TUI_THEME_STATUS_OK_FG, TUI_THEME_SURFACE_BG
-    ELSE
-        COLOR TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    IF NOT toggled _ANDALSO __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
+        toggled = _TRUE
+        __TUI.focusedId = thisId
+        __TUI.hasNavFocus = _TRUE
+        isFocused = _TRUE
     END IF
 
+    DIM cbFg AS _UNSIGNED LONG, cbBg AS _UNSIGNED LONG
+    IF isFocused _ANDALSO __TUI.hasNavFocus THEN
+        cbFg = TUI_THEME_FOCUS_FG
+        cbBg = TUI_THEME_FOCUS_BG
+    ELSEIF isHover THEN
+        cbFg = TUI_THEME_CTRL_HOVER_FG
+        cbBg = TUI_THEME_CTRL_HOVER_BG
+    ELSEIF isChecked THEN
+        cbFg = TUI_THEME_STATUS_OK_FG
+        cbBg = TUI_THEME_SURFACE_BG
+    ELSE
+        cbFg = TUI_THEME_TEXT_FG
+        cbBg = TUI_THEME_SURFACE_BG
+    END IF
+
+    COLOR cbFg, cbBg
     __TUI_PrintAt x, y, fullText
+    IF __TUI_ShouldShowAccel(_FALSE) _ANDALSO accelPos >= 1 _ANDALSO accelPos <= LEN(dispText) THEN
+        __TUI_DrawAccelMark x + 3 + accelPos, y, MID$(dispText, accelPos, 1), __TUI_AccelFg(cbBg, cbFg, _FALSE), cbBg
+    END IF
     COLOR origFg, origBg
     TUI_Checkbox = toggled
 END FUNCTION
@@ -2892,11 +3235,23 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, label AS STRING, curVal AS LON
     __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
+    __TUI_ClaimPendingFocus thisId, _FALSE
 
-    IF LEN(label) > 0 THEN
+    DIM dispLabel AS STRING
+    DIM accelKey AS LONG, accelPos AS LONG
+    __TUI_ParseAccel label, dispLabel, accelKey, accelPos
+    IF __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
+        __TUI.focusedId = thisId
+        __TUI.hasNavFocus = _TRUE
+    END IF
+
+    IF LEN(dispLabel) > 0 THEN
         COLOR TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
-        __TUI_PrintAt curX, y, label + " "
-        curX = curX + LEN(label) + 1
+        __TUI_PrintAt curX, y, dispLabel + " "
+        IF __TUI_ShouldShowAccel(_FALSE) _ANDALSO accelPos >= 1 _ANDALSO accelPos <= LEN(dispLabel) THEN
+            __TUI_DrawAccelMark curX + accelPos - 1, y, MID$(dispLabel, accelPos, 1), __TUI_AccelFg(TUI_THEME_SURFACE_BG, TUI_THEME_TEXT_FG, _FALSE), TUI_THEME_SURFACE_BG
+        END IF
+        curX = curX + LEN(dispLabel) + 1
     END IF
 
     DIM decX AS LONG: decX = curX
@@ -2980,6 +3335,7 @@ FUNCTION TUI_TextInput (x AS LONG, y AS LONG, w AS LONG, text AS STRING, maxLen 
     __TUI.lastWidgetDisabled = _FALSE
     __TUI.widgetCount = __TUI.widgetCount + 1
     DIM thisId AS LONG: thisId = __TUI.widgetCount
+    __TUI_ClaimPendingFocus thisId, _TRUE
     DIM modified AS _BYTE
 
     DIM b AS Bounds2f
@@ -3015,7 +3371,7 @@ FUNCTION TUI_TextInput (x AS LONG, y AS LONG, w AS LONG, text AS STRING, maxLen 
         ELSEIF k = INPUT_KEY_ESCAPE THEN
             __TUI.activeTextInputId = 0
             Input_ConsumeKeyboardKey
-        ELSEIF k >= 32 _ANDALSO k <= 126 THEN
+        ELSEIF k >= 32 _ANDALSO k <= 126 _ANDALSO NOT (Input_IsAltDown _ANDALSO NOT Input_IsCtrlDown) _ANDALSO NOT (Input_IsCtrlDown _ANDALSO NOT Input_IsAltDown) THEN
             IF maxLen <= 0 _ORELSE LEN(text) < maxLen THEN
                 text = text + CHR$(k)
                 modified = _TRUE

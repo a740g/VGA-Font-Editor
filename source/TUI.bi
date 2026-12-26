@@ -63,6 +63,7 @@ CONST TUI_THEME_STATUS_WARN_FG~& = &HFFFFCC4D~&
 CONST TUI_THEME_STATUS_ERR_FG~& = &HFFFF6B6B~&
 CONST TUI_THEME_STATUS_MUTE_BG~& = &HFF9E2B2B~&
 CONST TUI_THEME_DATA_FG~& = &HFF6CE5FF~&
+CONST TUI_THEME_ACCEL_FG~& = &HFFFFCC4D~& ' Accelerator mnemonic highlight on dark surfaces
 
 ' Scrubbing rate-limit cool-off interval in seconds
 CONST TUI_SCRUB_COOLOFF_SECS# = 0.08#
@@ -143,6 +144,10 @@ TYPE __TUI_Context
     activeTextInputId AS LONG ' Widget ID of focused text input (0 = none)
     hotMenuIdx AS LONG ' Currently hovered 1-based menu bar item (0 = none)
     menuOpen AS _BYTE ' True when a menu popup is currently open
+    prevMenuOpen AS _BYTE ' True if a menu popup was open on the previous frame
+    altMenuActive AS _BYTE ' True when the current popup menu was opened via Alt accelerator
+    showAccel AS _BYTE ' True while Alt (without Ctrl/AltGr) is held to reveal mnemonics
+    pendingFocusNext AS _BYTE ' True after a non-focusable control's accelerator fired this frame
     lastWidgetDisabled AS _BYTE ' True when the previous widget returned early as disabled
     helpText AS STRING ' Context-sensitive status help for hovered/focused control
     helpPriority AS LONG ' 0 = none, 1 = focused, 2 = hovered/explicit
@@ -198,6 +203,11 @@ DECLARE FUNCTION TUI_PixelToCellX (pixelX AS SINGLE) AS LONG
 ''' @param pixelY Pixel Y coordinate.
 ''' @return 1-based character row.
 DECLARE FUNCTION TUI_PixelToCellY (pixelY AS SINGLE) AS LONG
+
+''' @brief Returns a caption string with '&' mnemonic markers stripped and '&&' unescaped to '&'.
+''' @param rawText Raw caption or label text containing optional '&' accelerator markers.
+''' @return Display text with accelerator markers removed.
+DECLARE FUNCTION TUI_StripAccel (rawText AS STRING) AS STRING
 
 ''' @brief Reports whether a TUI_TextInput widget currently owns keyboard typing focus.
 ''' @return _TRUE if single-key application hotkeys should be suppressed.

@@ -18,6 +18,7 @@ Test_CellSpaceClickHitTest
 Test_ModalFocusTrapping
 Test_ContextHelpPriority
 Test_DisabledMenuAndControls
+Test_Accelerators
 
 TEST_END_ALL
 
@@ -269,8 +270,155 @@ SUB Test_DisabledMenuAndControls ()
     TEST_CASE_END
 END SUB
 
+''' @brief Verifies accelerator parsing, Alt-only reveal gating, pendingFocusNext handoff, prevMenuOpen blocking, and popup plain-key activation.
+SUB Test_Accelerators ()
+    SHARED __TUI AS __TUI_Context
+    TEST_CASE_BEGIN "Accelerator parsing, visibility, focus routing, and popup keys"
+
+    DIM surf AS LONG: surf = _NEWIMAGE(320, 240, 32)
+    TEST_REQUIRE surf < _INVALID_IMAGE, "create surface"
+    IF TEST_ABORTED THEN
+        TEST_CASE_END
+        EXIT SUB
+    END IF
+
+    TUI_SetSurface surf, 16, 0, 0
+
+    ' Parsing edge cases
+    DIM disp AS STRING
+    DIM aKey AS LONG, aPos AS LONG
+
+    __TUI_ParseAccel "&File", disp, aKey, aPos
+    TEST_CHECK disp = "File", "strip leading &"
+    TEST_CHECK aKey = ASC_UPPER_F, "leading &F -> ASC_UPPER_F"
+    TEST_CHECK aPos = 1, "leading &F -> pos 1"
+
+    __TUI_ParseAccel "F&ont", disp, aKey, aPos
+    TEST_CHECK disp = "Font", "strip inner &"
+    TEST_CHECK aKey = ASC_UPPER_O, "inner &o -> ASC_UPPER_O"
+    TEST_CHECK aPos = 2, "inner &o -> pos 2"
+
+    __TUI_ParseAccel "C&onvert && Save", disp, aKey, aPos
+    TEST_CHECK disp = "Convert & Save", "unescape && after mnemonic"
+    TEST_CHECK aKey = ASC_UPPER_O, "Convert && Save key O"
+    TEST_CHECK aPos = 2, "Convert && Save pos 2"
+
+    __TUI_ParseAccel "Drag & drop", disp, aKey, aPos
+    TEST_CHECK disp = "Drag & drop", "& before space stays literal"
+    TEST_CHECK aKey = 0, "& before space yields no key"
+    TEST_CHECK aPos = 0, "& before space yields pos 0"
+
+    __TUI_ParseAccel "End&", disp, aKey, aPos
+    TEST_CHECK disp = "End&", "trailing & stays literal"
+    TEST_CHECK aKey = 0, "trailing & yields no key"
+
+    __TUI_ParseAccel "8x1&4", disp, aKey, aPos
+    TEST_CHECK disp = "8x14", "digit mnemonic stripped"
+    TEST_CHECK aKey = ASC_4, "digit mnemonic key 4"
+    TEST_CHECK aPos = 4, "digit mnemonic pos 4"
+
+    __TUI_ParseAccel "&First &Second", disp, aKey, aPos
+    TEST_CHECK disp = "First Second", "subsequent & markers stripped"
+    TEST_CHECK aKey = ASC_UPPER_F, "first mnemonic wins"
+    TEST_CHECK aPos = 1, "first mnemonic pos 1"
+
+    TEST_CHECK TUI_StripAccel("&&&Test") = "&Test", "TUI_StripAccel unescapes && before mnemonic"
+
+    ' Visibility gating: hidden unless Alt is held (or popup was opened via Alt)
+    TUI_Begin
+    __TUI.showAccel = _FALSE
+    __TUI.altMenuActive = _FALSE
+    __TUI.prevMenuOpen = _FALSE
+    __TUI.menuOpen = _FALSE
+    TEST_CHECK_FALSE __TUI_ShouldShowAccel(_FALSE), "hidden when Alt not held"
+    TEST_CHECK_FALSE __TUI_ShouldShowAccel(_TRUE), "popup hidden when clicked open and Alt not held"
+
+    __TUI.altMenuActive = _TRUE
+    TEST_CHECK __TUI_ShouldShowAccel(_TRUE), "popup visible when opened via Alt"
+    TEST_CHECK_FALSE __TUI_ShouldShowAccel(_FALSE), "workspace still hidden when Alt released"
+
+    __TUI.showAccel = _TRUE
+    __TUI.altMenuActive = _FALSE
+    TEST_CHECK __TUI_ShouldShowAccel(_FALSE), "revealed while Alt is held"
+
+    __TUI.prevMenuOpen = _TRUE
+    TEST_CHECK_FALSE __TUI_ShouldShowAccel(_FALSE), "background suppressed while popup open on previous frame"
+
+    ' pendingFocusNext skips disabled button and activates next TUI_TextInput
+    __TUI.prevMenuOpen = _FALSE
+    __TUI.menuOpen = _FALSE
+    __TUI.pendingFocusNext = _TRUE
+    DIM disBtn AS _BYTE: disBtn = TUI_ButtonEx(1, 1, 10, "&Disabled", _TRUE)
+    TEST_CHECK __TUI.pendingFocusNext, "disabled control does not consume pendingFocusNext"
+
+    DIM txt AS STRING: txt = "abc"
+    DIM submitted AS _BYTE
+    DIM dummyMod AS _BYTE: dummyMod = TUI_TextInput(1, 5, 12, txt, 20, submitted)
+    TEST_CHECK_FALSE __TUI.pendingFocusNext, "TUI_TextInput consumes pendingFocusNext"
+    TEST_CHECK __TUI.focusedId = __TUI.widgetCount, "TUI_TextInput receives focusedId"
+    TEST_CHECK __TUI.hasNavFocus, "TUI_TextInput enables hasNavFocus"
+    TEST_CHECK __TUI.textInputActive, "TUI_TextInput enters edit mode"
+    TEST_CHECK __TUI.activeTextInputId = __TUI.widgetCount, "activeTextInputId matches TUI_TextInput"
+
+    ' ModalBegin, ModalEnd, and TUI_End clear pendingFocusNext
+    TUI_SetModalState _TRUE, 1, 1, 20, 10
+    __TUI.pendingFocusNext = _TRUE
+    TUI_ModalBegin
+    TEST_CHECK_FALSE __TUI.pendingFocusNext, "ModalBegin clears pendingFocusNext"
+    __TUI.pendingFocusNext = _TRUE
+    TUI_ModalEnd
+    TEST_CHECK_FALSE __TUI.pendingFocusNext, "ModalEnd clears pendingFocusNext"
+    TUI_SetModalState _FALSE, 0, 0, 0, 0
+    __TUI.pendingFocusNext = _TRUE
+    TUI_End
+    TEST_CHECK_FALSE __TUI.pendingFocusNext, "TUI_End clears pendingFocusNext"
+
+    ' Menu popup plain-key activation skips disabled items and ignores disabled keys
+    TUI_Begin
+    DIM mItems(1 TO 3) AS STRING
+    mItems(1) = "&Disabled"
+    mItems(2) = "-"
+    mItems(3) = "&Enabled"
+    DIM mSel AS LONG: mSel = 1
+    DIM mMask AS _UNSIGNED LONG: mMask = _SHL(1~&, 0)
+
+    Test_SetKey ASC_LOWER_D
+    DIM mRes AS LONG: mRes = TUI_MenuPopupEx(2, 2, mItems(), 3, mSel, mMask)
+    TEST_CHECK mRes = 0, "disabled menu item ignores its mnemonic key"
+
+    Test_SetKey ASC_LOWER_E
+    mRes = TUI_MenuPopupEx(2, 2, mItems(), 3, mSel, mMask)
+    TEST_CHECK mRes = 3, "enabled menu item activates via lowercase mnemonic key"
+    TEST_CHECK Test_GetKey = 0, "menu mnemonic consumes key"
+
+    ' prevMenuOpen blocks background __TUI_MatchAccel even when menuOpen was just reset in TUI_Begin
+    __TUI.prevMenuOpen = _TRUE
+    __TUI.menuOpen = _FALSE
+    Test_SetKey ASC_LOWER_E
+    TEST_CHECK_FALSE __TUI_MatchAccel(ASC_UPPER_E, _FALSE, _FALSE), "prevMenuOpen blocks non-popup accel"
+    Test_SetKey 0
+
+    TUI_End
+    _FREEIMAGE surf
+    TEST_CASE_END
+END SUB
+
 '$INCLUDE:'../source/Bounds2f.bm'
 '$INCLUDE:'../source/Input.bm'
 '$INCLUDE:'../source/Time.bm'
 '$INCLUDE:'../source/TUI.bm'
 '$INCLUDE:'../source/Vector2f.bm'
+
+''' @brief Test helper injecting a synthetic pending key code into Input state (defined after Input.bm).
+''' @param k Key code to inject (0 clears pending key).
+SUB Test_SetKey (k AS LONG)
+    SHARED __Input AS __Input
+    __Input.kbdKeyCode = k
+END SUB
+
+''' @brief Test helper reading the current pending key code from Input state.
+''' @return Pending key code, or 0 if consumed/none.
+FUNCTION Test_GetKey () AS LONG
+    SHARED __Input AS __Input
+    Test_GetKey = __Input.kbdKeyCode
+END FUNCTION
