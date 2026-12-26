@@ -1283,28 +1283,34 @@ END SUB
 ''' @brief Renders the Help -> About modal featuring the cached friend's ANSI logo.
 ''' @param edState Editor state.
 SUB __EditorUI_ModalAbout (edState AS Editor_State)
-    CONST MX& = 42&
-    CONST MY& = 6&
-    CONST MW& = 76&
-    CONST MH& = 32&
+    CONST MX& = 40&
+    CONST MY& = 8&
+    CONST MW& = 82&
+    CONST MH& = 31&
+    CONST TEXT_W& = MW - 6&
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
     TUI_Panel MX, MY, MW, MH, "About " + EDITOR_APP_NAME, _TRUE
     TUI_ModalBegin
 
     IF edState.ansiLogoImg < _INVALID_IMAGE THEN
-        DIM logoW AS LONG: logoW = 400
-        DIM logoH AS LONG: logoH = 300
+        DIM logoW AS LONG: logoW = 384
+        DIM logoH AS LONG: logoH = 288
         DIM lx AS LONG: lx = TUI_CellToPixelX(MX) + (MW * 8 - logoW) \ 2
         DIM ly AS LONG: ly = TUI_CellToPixelY(MY + 2)
+        LINE (lx - 1, ly - 1)-(lx + logoW, ly + logoH), TUI_THEME_BORDER_LO, B
         LINE (lx, ly)-(lx + logoW - 1, ly + logoH - 1), &HFF0B0E14~&, BF
         _PUTIMAGE (lx, ly)-(lx + logoW - 1, ly + logoH - 1), edState.ansiLogoImg, , , _SMOOTH
     END IF
 
-    TUI_Label MX + 4, MY + 22, 68, EDITOR_APP_NAME + " v" + EDITOR_APP_VERSION + "  -  Copyright (c) 2026 Samuel Gomes", TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_SURFACE_BG
-    TUI_Label MX + 4, MY + 23, 68, "Imports: _LOADFONT (PSF1/2, TTF, BDF, PCF), Raw VGA ROM, Bitmap Atlas", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
-    TUI_Label MX + 4, MY + 24, 68, "Exports: PSF1 (mode 0) & Lossless Atlas (PNG/BMP/GIF/QOI/TGA/WEBP)", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
-    IF TUI_Button(MX + MW \ 2 - 8, MY + 27, 16, "&Close") THEN edState.modalId = EDITOR_MODAL_NONE
+    DIM line1 AS STRING: line1 = EDITOR_APP_NAME + " v" + EDITOR_APP_VERSION + " - Copyright (c) 2026 Samuel Gomes"
+    DIM line2 AS STRING: line2 = "Imports: _LOADFONT (PSF1/2, TTF, BDF, PCF), Raw VGA ROM, Bitmap Atlas"
+    DIM line3 AS STRING: line3 = "Exports: PSF1 (mode 0) & Lossless Atlas (PNG/BMP/GIF/QOI/TGA/WEBP)"
+
+    TUI_Label MX + 3, MY + 21, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line1)) \ 2)) + line1, TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_SURFACE_BG
+    TUI_Label MX + 3, MY + 23, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line2)) \ 2)) + line2, TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+    TUI_Label MX + 3, MY + 24, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line3)) \ 2)) + line3, TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    IF TUI_Button(MX + (MW - 16) \ 2, MY + 26, 16, "&Close") THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Close the About dialog (Esc)."
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
