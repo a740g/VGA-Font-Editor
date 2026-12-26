@@ -17,8 +17,8 @@ $VERSIONINFO:OriginalFilename='VGAFontEditor.exe'
 $VERSIONINFO:ProductName='VGA Font Editor'
 $VERSIONINFO:Web='https://github.com/a740g'
 $VERSIONINFO:Comments='https://github.com/a740g'
-$VERSIONINFO:FILEVERSION#=5,2,0,0
-$VERSIONINFO:PRODUCTVERSION#=5,2,0,0
+$VERSIONINFO:FILEVERSION#=5,2,1,0
+$VERSIONINFO:PRODUCTVERSION#=5,2,1,0
 $EXEICON:'./VGAFontEditor.ico'
 
 $RESIZE:SMOOTH
@@ -145,7 +145,7 @@ SUB __Ed_InitState ()
     __Ed_State.ansiLogoImg = EditorUI_CreateAnsiLogo
     EditorUI_InitStars __Ed_Stars()
 
-    __Ed_State.selectedGlyph = ASC("A")
+    __Ed_State.selectedGlyph = ASC_UPPER_A
     __Ed_State.showGuides = _TRUE
     __Ed_State.showGridLines = _TRUE
     __Ed_State.wrapShift = _TRUE
@@ -551,27 +551,27 @@ FUNCTION __Ed_PollShortcuts () AS LONG
     SHARED __Ed_State AS Editor_State
 
     ' Global application shortcuts
-    IF TUI_Shortcut(ASC("N"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_NEW: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("O"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_OPEN: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("B"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_BROWSE: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("I"), TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_IMPORT_FONT: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("I"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_IMPORT_ATLAS: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("Q"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_QUIT: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_N, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_NEW: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_O, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_OPEN: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_B, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_BROWSE: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_I, TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_IMPORT_FONT: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_I, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_IMPORT_ATLAS: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_Q, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_QUIT: EXIT FUNCTION
     IF TUI_Shortcut(TUI_KEY_F1, TUI_MOD_NONE) THEN __Ed_PollShortcuts = EDITOR_ACT_ABOUT: EXIT FUNCTION
 
     IF NOT __Ed_State.activeFont.isValid THEN EXIT FUNCTION
 
     ' Font-active standard shortcuts
-    IF TUI_Shortcut(ASC("S"), TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_SAVE_PSF1_AS: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("S"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_SAVE_PSF1: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("E"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_EXPORT_ATLAS: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("R"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_RESIZE_CANVAS: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("Z"), TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_REDO: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("Z"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_UNDO: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("Y"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_REDO: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("X"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_CUT: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("C"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_COPY: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("V"), TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_PASTE: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_S, TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_SAVE_PSF1_AS: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_S, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_SAVE_PSF1: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_E, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_EXPORT_ATLAS: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_R, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_RESIZE_CANVAS: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_Z, TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_REDO: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_Z, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_UNDO: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_Y, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_REDO: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_X, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_CUT: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_C, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_COPY: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_V, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_PASTE: EXIT FUNCTION
     IF TUI_Shortcut(TUI_KEY_F5, TUI_MOD_NONE) THEN __Ed_PollShortcuts = EDITOR_ACT_PREVIEW: EXIT FUNCTION
 
     ' Shift+Arrow shifts active glyph; Shift+H/V draw guide lines
@@ -579,8 +579,8 @@ FUNCTION __Ed_PollShortcuts () AS LONG
     IF TUI_Shortcut(TUI_KEY_RIGHT, TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_SHIFT_R: EXIT FUNCTION
     IF TUI_Shortcut(TUI_KEY_UP, TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_SHIFT_U: EXIT FUNCTION
     IF TUI_Shortcut(TUI_KEY_DOWN, TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_SHIFT_D: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("H"), TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_LINE_H: EXIT FUNCTION
-    IF TUI_Shortcut(ASC("V"), TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_LINE_V: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_H, TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_LINE_H: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_V, TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_LINE_V: EXIT FUNCTION
 
     ' Unmodified glyph editing & preview controls
     IF TUI_Shortcut(TUI_KEY_LEFT, TUI_MOD_NONE) THEN
@@ -600,21 +600,21 @@ FUNCTION __Ed_PollShortcuts () AS LONG
         __Ed_PollShortcuts = EDITOR_ACT_CLEAR
     ELSEIF TUI_Shortcut(TUI_KEY_INSERT, TUI_MOD_NONE) THEN
         __Ed_PollShortcuts = EDITOR_ACT_FILL
-    ELSEIF TUI_Shortcut(ASC("H"), TUI_MOD_NONE) THEN
+    ELSEIF TUI_Shortcut(ASC_UPPER_H, TUI_MOD_NONE) THEN
         __Ed_PollShortcuts = EDITOR_ACT_FLIP_H
-    ELSEIF TUI_Shortcut(ASC("V"), TUI_MOD_NONE) THEN
+    ELSEIF TUI_Shortcut(ASC_UPPER_V, TUI_MOD_NONE) THEN
         __Ed_PollShortcuts = EDITOR_ACT_FLIP_V
-    ELSEIF TUI_Shortcut(ASC("I"), TUI_MOD_NONE) THEN
+    ELSEIF TUI_Shortcut(ASC_UPPER_I, TUI_MOD_NONE) THEN
         __Ed_PollShortcuts = EDITOR_ACT_INVERT
-    ELSEIF TUI_Shortcut(ASC("1"), TUI_MOD_NONE) THEN
+    ELSEIF TUI_Shortcut(ASC_1, TUI_MOD_NONE) THEN
         __Ed_State.previewScale = 1
-    ELSEIF TUI_Shortcut(ASC("2"), TUI_MOD_NONE) THEN
+    ELSEIF TUI_Shortcut(ASC_2, TUI_MOD_NONE) THEN
         __Ed_State.previewScale = 2
-    ELSEIF TUI_Shortcut(ASC("3"), TUI_MOD_NONE) THEN
+    ELSEIF TUI_Shortcut(ASC_3, TUI_MOD_NONE) THEN
         __Ed_State.previewScale = 3
-    ELSEIF TUI_Shortcut(ASC("["), TUI_MOD_NONE) THEN
+    ELSEIF TUI_Shortcut(_ASC_LEFTSQUAREBRACKET, TUI_MOD_NONE) THEN
         __Ed_State.selectedGlyph = (__Ed_State.selectedGlyph + 255) AND 255
-    ELSEIF TUI_Shortcut(ASC("]"), TUI_MOD_NONE) THEN
+    ELSEIF TUI_Shortcut(_ASC_RIGHTSQUAREBRACKET, TUI_MOD_NONE) THEN
         __Ed_State.selectedGlyph = (__Ed_State.selectedGlyph + 1) AND 255
     END IF
 END FUNCTION

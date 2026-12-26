@@ -6,6 +6,7 @@
 $INCLUDEONCE
 
 '$INCLUDE:'TUI.bi'
+'$INCLUDE:'Asc.bi'
 '$INCLUDE:'Bounds2f.bi'
 '$INCLUDE:'Input.bi'
 '$INCLUDE:'Time.bi'
@@ -850,17 +851,17 @@ FUNCTION TUI_Shortcut (keyCode AS LONG, modMask AS LONG) AS _BYTE
     IF Input_IsAltDown <> wantAlt THEN EXIT FUNCTION
 
     DIM matched AS _BYTE
-    IF keyCode >= ASC("A") _ANDALSO keyCode <= ASC("Z") THEN
+    IF keyCode >= ASC_UPPER_A _ANDALSO keyCode <= ASC_UPPER_Z THEN
         DIM upperK AS LONG: upperK = keyCode
         DIM lowerK AS LONG: lowerK = keyCode + 32
-        DIM ctrlK AS LONG: ctrlK = keyCode - ASC("A") + 1
+        DIM ctrlK AS LONG: ctrlK = keyCode - ASC_UPPER_A + 1
         IF k = upperK _ORELSE k = lowerK _ORELSE (wantCtrl _ANDALSO k = ctrlK) THEN
             matched = _TRUE
         END IF
-    ELSEIF keyCode >= ASC("a") _ANDALSO keyCode <= ASC("z") THEN
+    ELSEIF keyCode >= ASC_LOWER_A _ANDALSO keyCode <= ASC_LOWER_Z THEN
         DIM upperK2 AS LONG: upperK2 = keyCode - 32
         DIM lowerK2 AS LONG: lowerK2 = keyCode
-        DIM ctrlK2 AS LONG: ctrlK2 = keyCode - ASC("a") + 1
+        DIM ctrlK2 AS LONG: ctrlK2 = keyCode - ASC_LOWER_A + 1
         IF k = upperK2 _ORELSE k = lowerK2 _ORELSE (wantCtrl _ANDALSO k = ctrlK2) THEN
             matched = _TRUE
         END IF
