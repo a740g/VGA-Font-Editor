@@ -1,0 +1,2625 @@
+'-----------------------------------------------------------------------------------------------------------------------
+' Immediate-Mode Text User Interface for QB64-PE
+' Copyright (c) 2026 Samuel Gomes
+'-----------------------------------------------------------------------------------------------------------------------
+
+$INCLUDEONCE
+
+'$INCLUDE:'TUI.bi'
+'$INCLUDE:'Time.bi'
+'$INCLUDE:'Input.bi'
+
+CONST __TUI_GLYPH_VLINE = CHR$(179) ' Single vertical line
+CONST __TUI_GLYPH_DOUBLE_VLINE = CHR$(186) ' Double vertical line
+CONST __TUI_GLYPH_CORNER_TR = CHR$(191) ' Single top-right corner
+CONST __TUI_GLYPH_CORNER_BL = CHR$(192) ' Single bottom-left corner
+CONST __TUI_GLYPH_T_UP = CHR$(193) ' Single upward T-junction
+CONST __TUI_GLYPH_HLINE = CHR$(196) ' Single horizontal line
+CONST __TUI_GLYPH_CORNER_TL = CHR$(218) ' Single top-left corner
+CONST __TUI_GLYPH_CORNER_DBL_TL = CHR$(201) ' Double top-left corner
+CONST __TUI_GLYPH_CORNER_DBL_TR = CHR$(187) ' Double top-right corner
+CONST __TUI_GLYPH_HLINE_DBL = CHR$(205) ' Double horizontal line
+CONST __TUI_GLYPH_DIARY_TAB_LEFT = CHR$(189) ' Up double, left single junction
+CONST __TUI_GLYPH_DIARY_TAB_RIGHT = CHR$(211) ' Up double, right single junction
+CONST __TUI_GLYPH_INACTIVE_DOT = CHR$(250) ' Inactive dot
+
+' Bitmask flags for connected staircase waveform rendering
+CONST __TUI_WAVE_CON_LEFT& = 1&
+CONST __TUI_WAVE_CON_RIGHT& = 2&
+CONST __TUI_WAVE_CON_UP& = 4&
+CONST __TUI_WAVE_CON_DOWN& = 8&
+
+' Active sub-part identifiers for multi-part interactive widgets
+CONST __TUI_PART_NONE& = 0&
+CONST __TUI_PART_THUMB_V& = 4&
+
+' CP437 glyph constants for TUI widgets
+CONST __TUI_GLYPH_RIGHT_ARROW = CHR$(16) ' Right pointer
+CONST __TUI_GLYPH_LEFT_ARROW = CHR$(17) ' Left pointer
+CONST __TUI_GLYPH_LEFTRIGHT_ARROW = CHR$(29) ' Left-right pointer
+CONST __TUI_GLYPH_UP_ARROW = CHR$(30) ' Up arrow
+CONST __TUI_GLYPH_DOWN_ARROW = CHR$(31) ' Down arrow
+CONST __TUI_GLYPH_LIGHT_SHADE = CHR$(176) ' Light shade block (trough)
+CONST __TUI_GLYPH_SOLID = CHR$(219) ' Solid block
+CONST __TUI_GLYPH_PEAK_DOT = CHR$(223) ' Top half block
+CONST __TUI_GLYPH_STOP = CHR$(254) ' Square block
+CONST __TUI_PART_STEP_DEC& = 1&
+CONST __TUI_PART_STEP_INC& = 2&
+CONST __TUI_PART_TRACK& = 3&
+CONST __TUI_PART_THUMB_H& = 5&
+CONST __TUI_PART_PAGE_DEC& = 6&
+CONST __TUI_PART_PAGE_INC& = 7&
+
+''' @brief Renders a 3D tab bar where clicking or activating a tab selects it, with per-tab disabled mask support.
+''' @param x Character column of top-left corner of first tab.
+''' @param y Character row of top-left corner of tab bar.
+''' @param boxX1 Left column of container border box (or 0 for no box).
+''' @param boxY1 Top row of container border box (or 0 for no box).
+''' @param boxX2 Right column of container border box (or 0 for no box).
+''' @param boxY2 Bottom row of container border box (or 0 for no box).
+''' @param tabCaptions() Array of tab caption strings.
+''' @param tabCount Number of tabs in tabCaptions().
+''' @param selectedIdx In/Out: 1-based index of currently selected tab.
+''' @param disabledMask Bitmask where bit (i - 1) is 1 if tab i is disabled, 0 if enabled.
+''' @return _TRUE if tab selection changed this frame, _FALSE otherwise.
+FUNCTION TUI_TabBarEx (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2 AS LONG, boxY2 AS LONG, tabCaptions() AS STRING, tabCount AS LONG, selectedIdx AS LONG, disabledMask AS _UNSIGNED LONG) AS _BYTE
+    SHARED __TUI AS __TUI_Context
+
+    DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
+    DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
+
+    DIM changed AS _BYTE
+    DIM curX AS LONG: curX = x
+
+    REDIM tabStartX(1 TO tabCount) AS LONG
+    REDIM tabWidths(1 TO tabCount) AS LONG
+
+    DIM pendingFocusTab AS LONG: pendingFocusTab = 0
+    REDIM tabWidgetIds(1 TO tabCount) AS LONG
+
+    DIM i AS LONG
+    FOR i = 1 TO tabCount
+        tabStartX(i) = curX
+        DIM tabText AS STRING: tabText = tabCaptions(i)
+        DIM tabW AS LONG: tabW = LEN(tabText) + 4
+        tabWidths(i) = tabW
+        DIM innerW AS LONG: innerW = tabW - 2
+        DIM isSelected AS _BYTE: isSelected = (i = selectedIdx)
+
+        DIM isTabDisabled AS _BYTE
+        IF i <= 32 THEN
+            isTabDisabled = (disabledMask AND _SHL(1&, i - 1)) <> 0
+        END IF
+
+        IF isTabDisabled THEN
+            tabWidgetIds(i) = 0
+            ' Render disabled tab (flat single-line border in muted gray on surface background)
+            DIM hLineDis AS STRING: hLineDis = STRING$(innerW, __TUI_GLYPH_HLINE)
+            COLOR TUI_THEME_MUTED_FG, TUI_THEME_SURFACE_BG
+            _PRINTSTRING (curX, y), __TUI_GLYPH_CORNER_TL + hLineDis + __TUI_GLYPH_CORNER_TR
+            _PRINTSTRING (curX, y + 1), __TUI_GLYPH_VLINE + " " + tabText + " " + __TUI_GLYPH_VLINE
+        ELSE
+            __TUI.widgetCount = __TUI.widgetCount + 1
+            DIM thisId AS LONG: thisId = __TUI.widgetCount
+            tabWidgetIds(i) = thisId
+
+            DIM b AS Bounds2f
+            Bounds2f_Set curX, y, curX + tabW - 0.001!, y + 1.999!, b
+            DIM isHovered AS _BYTE
+            IF NOT __TUI_IsInputBlockedByModal THEN
+                isHovered = Bounds2f_ContainsPoint(b, __TUI.mousePos) _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId)
+            END IF
+
+            IF isHovered THEN
+                __TUI.hotId = thisId
+                IF __TUI.mousePressedL THEN
+                    __TUI.activeId = thisId
+                    __TUI.focusedId = thisId
+                END IF
+            END IF
+
+            IF __TUI.activeId = thisId _ANDALSO __TUI.mouseClickedL _ANDALSO isHovered THEN
+                IF selectedIdx <> i THEN
+                    selectedIdx = i
+                    changed = _TRUE
+                END IF
+                __TUI.activeId = 0
+                TUI_ConsumeClick
+            END IF
+
+            DIM isFocused AS _BYTE: isFocused = (__TUI.focusedId = thisId)
+            IF isFocused _ANDALSO NOT __TUI_IsInputBlockedByModal THEN
+                IF __TUI.navConfirm THEN
+                    IF selectedIdx <> i THEN
+                        selectedIdx = i
+                        changed = _TRUE
+                    END IF
+                    __TUI.navConfirm = _FALSE
+                    Input_ConsumeKeyboardKey
+                ELSEIF __TUI.hasNavFocus THEN
+                    DIM tbKey AS LONG: tbKey = Input_PeekKeyboardKey
+                    DIM tbTarget AS LONG: tbTarget = 0
+                    DIM tbScan AS LONG
+                    DIM tbGoLeft AS _BYTE: tbGoLeft = (tbKey = _KEY_LEFT _ORELSE tbKey = 100204& _ORELSE (tbKey = 0 _ANDALSO Input_NavLeft))
+                    DIM tbGoRight AS _BYTE: tbGoRight = (tbKey = _KEY_RIGHT _ORELSE tbKey = 100206& _ORELSE (tbKey = 0 _ANDALSO Input_NavRight))
+                    IF tbGoLeft THEN
+                        FOR tbScan = i - 1 TO 1 STEP -1
+                            IF tbScan > 32 _ORELSE (disabledMask AND _SHL(1&, tbScan - 1)) = 0 THEN
+                                tbTarget = tbScan
+                                EXIT FOR
+                            END IF
+                        NEXT tbScan
+                        IF tbTarget = 0 THEN
+                            FOR tbScan = tabCount TO i + 1 STEP -1
+                                IF tbScan > 32 _ORELSE (disabledMask AND _SHL(1&, tbScan - 1)) = 0 THEN
+                                    tbTarget = tbScan
+                                    EXIT FOR
+                                END IF
+                            NEXT tbScan
+                        END IF
+                        IF tbKey <> 0 THEN Input_ConsumeKeyboardKey ELSE Input_ConsumeNav
+                    ELSEIF tbGoRight THEN
+                        FOR tbScan = i + 1 TO tabCount
+                            IF tbScan > 32 _ORELSE (disabledMask AND _SHL(1&, tbScan - 1)) = 0 THEN
+                                tbTarget = tbScan
+                                EXIT FOR
+                            END IF
+                        NEXT tbScan
+                        IF tbTarget = 0 THEN
+                            FOR tbScan = 1 TO i - 1
+                                IF tbScan > 32 _ORELSE (disabledMask AND _SHL(1&, tbScan - 1)) = 0 THEN
+                                    tbTarget = tbScan
+                                    EXIT FOR
+                                END IF
+                            NEXT tbScan
+                        END IF
+                        IF tbKey <> 0 THEN Input_ConsumeKeyboardKey ELSE Input_ConsumeNav
+                    ELSEIF tbKey = _KEY_HOME _ORELSE tbKey = 100207& THEN
+                        FOR tbScan = 1 TO tabCount
+                            IF tbScan > 32 _ORELSE (disabledMask AND _SHL(1&, tbScan - 1)) = 0 THEN
+                                tbTarget = tbScan
+                                EXIT FOR
+                            END IF
+                        NEXT tbScan
+                        Input_ConsumeKeyboardKey
+                    ELSEIF tbKey = _KEY_END _ORELSE tbKey = 100201& THEN
+                        FOR tbScan = tabCount TO 1 STEP -1
+                            IF tbScan > 32 _ORELSE (disabledMask AND _SHL(1&, tbScan - 1)) = 0 THEN
+                                tbTarget = tbScan
+                                EXIT FOR
+                            END IF
+                        NEXT tbScan
+                        Input_ConsumeKeyboardKey
+                    END IF
+
+                    IF tbTarget > 0 THEN
+                        IF selectedIdx <> tbTarget THEN
+                            selectedIdx = tbTarget
+                            changed = _TRUE
+                        END IF
+                        pendingFocusTab = tbTarget
+                    END IF
+                END IF
+            END IF
+
+            DIM hasFocusRing AS _BYTE: hasFocusRing = (isFocused _ANDALSO __TUI.hasNavFocus)
+
+            ' Tab color scheme:
+            ' Inactive: Blue background, White text, single-line border
+            ' Selected / Focused (nav focus): Blue background, Bright White text, double-line border
+            ' Hovered: Cyan background, Bright White text
+            DIM bgCol AS LONG, fgCol AS LONG
+            IF isHovered THEN
+                bgCol = TUI_THEME_CTRL_HOVER_BG
+                fgCol = TUI_THEME_CTRL_HOVER_FG
+            ELSEIF isSelected _ORELSE hasFocusRing THEN
+                bgCol = TUI_THEME_CTRL_BG
+                fgCol = TUI_THEME_TEXT_BRIGHT_FG
+            ELSE
+                bgCol = TUI_THEME_CTRL_BG
+                fgCol = TUI_THEME_CTRL_FG
+            END IF
+
+            ' Line characters: selected or keyboard-focused tab uses double lines, others use single lines
+            DIM chTL AS STRING, chTR AS STRING, chH AS STRING, chV AS STRING
+            IF isSelected _ORELSE hasFocusRing THEN
+                chTL = __TUI_GLYPH_CORNER_DBL_TL
+                chTR = __TUI_GLYPH_CORNER_DBL_TR
+                chH = __TUI_GLYPH_HLINE_DBL
+                chV = __TUI_GLYPH_DOUBLE_VLINE
+            ELSE
+                chTL = __TUI_GLYPH_CORNER_TL
+                chTR = __TUI_GLYPH_CORNER_TR
+                chH = __TUI_GLYPH_HLINE
+                chV = __TUI_GLYPH_VLINE
+            END IF
+
+            DIM hLine AS STRING: hLine = STRING$(innerW, chH)
+
+            ' Row y: Top border
+            COLOR TUI_THEME_BORDER_HI, bgCol
+            _PRINTSTRING (curX, y), chTL + hLine + chTR
+
+            ' Row y + 1: Body
+            COLOR TUI_THEME_BORDER_HI, bgCol
+            _PRINTSTRING (curX, y + 1), chV
+            _PRINTSTRING (curX + tabW - 1, y + 1), chV
+            COLOR fgCol, bgCol
+            _PRINTSTRING (curX + 1, y + 1), " " + tabText + " "
+        END IF
+
+        curX = curX + tabW + 1
+    NEXT i
+
+    IF pendingFocusTab >= 1 _ANDALSO pendingFocusTab <= tabCount THEN
+        IF tabWidgetIds(pendingFocusTab) > 0 THEN
+            __TUI.focusedId = tabWidgetIds(pendingFocusTab)
+        END IF
+    END IF
+
+    ' Optional Diary Container Border Box (drawn in Bright White without 3D shadow shading)
+    IF boxX1 > 0 _ANDALSO boxY1 > 0 _ANDALSO boxX2 >= boxX1 _ANDALSO boxY2 >= boxY1 THEN
+        DIM boxW AS LONG: boxW = boxX2 - boxX1 + 1
+
+        ' 1. Top border connecting to tabs (Row boxY1)
+        DIM topRowStr AS STRING: topRowStr = STRING$(boxW, __TUI_GLYPH_HLINE)
+        ASC(topRowStr, 1) = ASC(__TUI_GLYPH_CORNER_TL)
+        ASC(topRowStr, boxW) = ASC(__TUI_GLYPH_CORNER_TR)
+
+        FOR i = 1 TO tabCount
+            DIM relX AS LONG: relX = tabStartX(i) - boxX1 + 1
+            DIM tW AS LONG: tW = tabWidths(i)
+            DIM curTabDis AS _BYTE
+            IF i <= 32 THEN
+                curTabDis = (disabledMask AND _SHL(1&, i - 1)) <> 0
+            END IF
+            IF relX >= 1 _ANDALSO relX + tW - 1 <= boxW THEN
+                IF i = selectedIdx _ANDALSO NOT curTabDis THEN
+                    ' Seamless active tab connection: ASCII 189 (CP437), open spaces, ASCII 211 (CP437)
+                    ASC(topRowStr, relX) = ASC(__TUI_GLYPH_DIARY_TAB_LEFT)
+                    MID$(topRowStr, relX + 1, tW - 2) = SPACE$(tW - 2)
+                    ASC(topRowStr, relX + tW - 1) = ASC(__TUI_GLYPH_DIARY_TAB_RIGHT)
+                ELSE
+                    ' Single-line seal for unselected or disabled tab
+                    ASC(topRowStr, relX) = ASC(__TUI_GLYPH_T_UP)
+                    ASC(topRowStr, relX + tW - 1) = ASC(__TUI_GLYPH_T_UP)
+                END IF
+            END IF
+        NEXT i
+
+        ' Container box border color: matches tab border foreground (Gray when all tabs disabled, Bright White when any enabled)
+        DIM allTabsDisabled AS _BYTE: allTabsDisabled = _TRUE
+        FOR i = 1 TO tabCount
+            IF i <= 32 THEN
+                IF (disabledMask AND _SHL(1&, i - 1)) = 0 THEN
+                    allTabsDisabled = _FALSE
+                    EXIT FOR
+                END IF
+            ELSE
+                allTabsDisabled = _FALSE
+                EXIT FOR
+            END IF
+        NEXT i
+
+        DIM boxFgCol AS LONG
+        IF allTabsDisabled THEN
+            boxFgCol = TUI_THEME_MUTED_FG
+        ELSE
+            boxFgCol = TUI_THEME_BORDER_HI
+        END IF
+
+        ' 1. Top border in boxFgCol on surface background
+        COLOR boxFgCol, TUI_THEME_SURFACE_BG
+        _PRINTSTRING (boxX1, boxY1), topRowStr
+
+        ' 2. Vertical side borders (Rows boxY1 + 1 to boxY2 - 1) in boxFgCol on Black
+        DIM r AS LONG
+        FOR r = boxY1 + 1 TO boxY2 - 1
+            _PRINTSTRING (boxX1, r), __TUI_GLYPH_VLINE
+            _PRINTSTRING (boxX2, r), __TUI_GLYPH_VLINE
+        NEXT r
+
+        ' 3. Bottom border (Row boxY2) in boxFgCol on Black
+        DIM botRowStr AS STRING
+        botRowStr = __TUI_GLYPH_CORNER_BL + STRING$(boxW - 2, __TUI_GLYPH_HLINE) + __TUI_GLYPH_CORNER_BR
+        _PRINTSTRING (boxX1, boxY2), botRowStr
+    END IF
+
+    COLOR origFg, origBg
+    TUI_TabBarEx = changed
+END FUNCTION
+
+''' @brief Renders an interactive 3D tab bar without an outer container box.
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param tabCaptions() Array of tab caption strings.
+''' @param tabCount Number of tabs in tabCaptions().
+''' @param selectedIdx In/Out: 1-based index of currently selected tab.
+''' @return _TRUE if tab selection changed this frame, _FALSE otherwise.
+FUNCTION TUI_TabBar (x AS LONG, y AS LONG, tabCaptions() AS STRING, tabCount AS LONG, selectedIdx AS LONG) AS _BYTE
+    TUI_TabBar = TUI_TabBarEx(x, y, 0, 0, 0, 0, tabCaptions(), tabCount, selectedIdx, 0~&)
+END FUNCTION
+
+''' @brief Renders an interactive diary tab control with integrated content container box.
+''' @param x Character column of top-left corner of first tab.
+''' @param y Character row of top-left corner of tab bar.
+''' @param boxX1 Left column of container border box.
+''' @param boxY1 Top row of container border box.
+''' @param boxX2 Right column of container border box.
+''' @param boxY2 Bottom row of container border box.
+''' @param tabCaptions() Array of tab caption strings.
+''' @param tabCount Number of tabs in tabCaptions().
+''' @param selectedIdx In/Out: 1-based index of currently selected tab.
+''' @return _TRUE if tab selection changed this frame, _FALSE otherwise.
+FUNCTION TUI_TabControl (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2 AS LONG, boxY2 AS LONG, tabCaptions() AS STRING, tabCount AS LONG, selectedIdx AS LONG) AS _BYTE
+    TUI_TabControl = TUI_TabBarEx(x, y, boxX1, boxY1, boxX2, boxY2, tabCaptions(), tabCount, selectedIdx, 0~&)
+END FUNCTION
+
+''' @brief Renders an interactive diary tab control with integrated content container box and disabled bitmask.
+''' @param x Character column of top-left corner of first tab.
+''' @param y Character row of top-left corner of tab bar.
+''' @param boxX1 Left column of container border box.
+''' @param boxY1 Top row of container border box.
+''' @param boxX2 Right column of container border box.
+''' @param boxY2 Bottom row of container border box.
+''' @param tabCaptions() Array of tab caption strings.
+''' @param tabCount Number of tabs in tabCaptions().
+''' @param selectedIdx In/Out: 1-based index of currently selected tab.
+''' @param disabledMask Bitmask where bit (i - 1) is 1 if tab i is disabled, 0 if enabled.
+''' @return _TRUE if tab selection changed this frame, _FALSE otherwise.
+FUNCTION TUI_TabControlEx (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2 AS LONG, boxY2 AS LONG, tabCaptions() AS STRING, tabCount AS LONG, selectedIdx AS LONG, disabledMask AS _UNSIGNED LONG) AS _BYTE
+    TUI_TabControlEx = TUI_TabBarEx(x, y, boxX1, boxY1, boxX2, boxY2, tabCaptions(), tabCount, selectedIdx, disabledMask)
+END FUNCTION
+
+''' @brief Resolves valid 1D audio sample frame range for interleaved or mono float arrays.
+''' @param samples() Float audio sample array (-1.0 to 1.0).
+''' @param sampleOffset Zero-based channel offset from LBOUND(samples).
+''' @param sampleIncrement Stride between consecutive frames (1 = mono, 2 = stereo).
+''' @param outArrLo Outputs array lower bound.
+''' @param outAvailFrames Outputs total addressable frames from sampleOffset.
+''' @return _TRUE if at least 1 valid frame exists, _FALSE otherwise.
+FUNCTION __TUI_WaveformGetRange (samples() AS SINGLE, sampleOffset AS LONG, sampleIncrement AS LONG, outArrLo AS LONG, outAvailFrames AS LONG) AS _BYTE
+    IF sampleOffset < 0 _ORELSE sampleIncrement < 1 THEN EXIT FUNCTION
+
+    outArrLo = LBOUND(samples)
+    DIM arrHi AS LONG: arrHi = UBOUND(samples)
+    DIM availSamples AS LONG: availSamples = (arrHi - outArrLo + 1) - sampleOffset
+    IF availSamples <= 0 THEN EXIT FUNCTION
+
+    outAvailFrames = (availSamples - 1) \ sampleIncrement + 1
+    __TUI_WaveformGetRange = _TRUE
+END FUNCTION
+
+''' @brief Measures peak and RMS amplitude over a frame window in a float audio buffer.
+''' @param samples() Float audio sample array.
+''' @param startFrame Zero-based starting frame index.
+''' @param frameCount Number of frames to inspect.
+''' @param sampleOffset Zero-based channel offset (0 = Left/Mono, 1 = Right).
+''' @param sampleIncrement Stride between consecutive frames (1 = mono, 2 = stereo).
+''' @param outPeak Outputs maximum absolute sample value in window.
+''' @param outRMS Outputs Root Mean Square amplitude in window.
+SUB TUI_WaveformMeasure (samples() AS SINGLE, startFrame AS LONG, frameCount AS LONG, sampleOffset AS LONG, sampleIncrement AS LONG, outPeak AS SINGLE, outRMS AS SINGLE)
+    outPeak = 0!
+    outRMS = 0!
+
+    DIM arrLo AS LONG, availFrames AS LONG
+    IF NOT __TUI_WaveformGetRange(samples(), sampleOffset, sampleIncrement, arrLo, availFrames) THEN EXIT SUB
+    IF startFrame < 0 _ORELSE frameCount < 1 THEN EXIT SUB
+
+    DIM firstF AS LONG: firstF = _MIN(startFrame, availFrames - 1)
+    DIM lastF AS LONG: lastF = _MIN(startFrame + frameCount - 1, availFrames - 1)
+    DIM count AS LONG: count = lastF - firstF + 1
+    IF count < 1 THEN EXIT SUB
+
+    DIM sumSq AS DOUBLE
+    DIM peakVal AS SINGLE
+    DIM f AS LONG
+    FOR f = firstF TO lastF
+        DIM idx AS LONG: idx = arrLo + sampleOffset + f * sampleIncrement
+        DIM sVal AS SINGLE: sVal = samples(idx)
+        DIM absVal AS SINGLE: absVal = ABS(sVal)
+        IF absVal > peakVal THEN peakVal = absVal
+        sumSq = sumSq + CDBL(sVal) * CDBL(sVal)
+    NEXT f
+
+    outPeak = peakVal
+    outRMS = CSNG(SQR(sumSq / CDBL(count)))
+END SUB
+
+''' @brief Finds a stable rising zero-crossing trigger window start using negative-arming hysteresis.
+''' @param samples() Float audio sample array.
+''' @param totalFrames Total candidate frames available in buffer.
+''' @param windowFrames Width of plot window in frames.
+''' @param preTriggerFrames Horizontal trigger offset within windowFrames (0 = left edge, windowFrames \ 2 = center).
+''' @param sampleOffset Zero-based channel offset to trigger on.
+''' @param sampleIncrement Stride between consecutive frames (1 = mono, 2 = stereo).
+''' @param armThreshold Positive magnitude threshold signal must dip below (<= -armThreshold) before arming.
+''' @return Zero-based window start frame index so trigger crossing sits at preTriggerFrames, or 0 if not found.
+FUNCTION TUI_FindWaveformTriggerEx (samples() AS SINGLE, totalFrames AS LONG, windowFrames AS LONG, preTriggerFrames AS LONG, sampleOffset AS LONG, sampleIncrement AS LONG, armThreshold AS SINGLE) AS LONG
+    DIM arrLo AS LONG, availFrames AS LONG
+    IF NOT __TUI_WaveformGetRange(samples(), sampleOffset, sampleIncrement, arrLo, availFrames) THEN EXIT FUNCTION
+
+    DIM safeTotal AS LONG: safeTotal = _MIN(totalFrames, availFrames)
+    IF windowFrames < 1 _ORELSE safeTotal <= windowFrames THEN EXIT FUNCTION
+
+    DIM safePre AS LONG: safePre = _CLAMP(preTriggerFrames, 0, windowFrames - 1)
+    DIM postFrames AS LONG: postFrames = windowFrames - safePre
+    DIM maxTrig AS LONG: maxTrig = safeTotal - postFrames
+    IF maxTrig < safePre THEN EXIT FUNCTION
+
+    DIM negThresh AS SINGLE: negThresh = -ABS(armThreshold)
+    DIM armed AS _BYTE: armed = _FALSE
+    DIM f AS LONG
+    FOR f = safePre TO maxTrig
+        DIM v AS SINGLE: v = samples(arrLo + sampleOffset + f * sampleIncrement)
+        IF NOT armed THEN
+            IF v <= negThresh THEN armed = _TRUE
+        ELSEIF v >= 0! THEN
+            TUI_FindWaveformTriggerEx = f - safePre
+            EXIT FUNCTION
+        END IF
+    NEXT f
+END FUNCTION
+
+''' @brief Finds a left-aligned rising zero-crossing trigger frame using negative-arming hysteresis.
+''' @param samples() Float audio sample array.
+''' @param totalFrames Total candidate frames available in buffer.
+''' @param windowFrames Width of plot window in frames.
+''' @param sampleOffset Zero-based channel offset to trigger on.
+''' @param sampleIncrement Stride between consecutive frames (1 = mono, 2 = stereo).
+''' @param armThreshold Positive magnitude threshold signal must dip below (<= -armThreshold) before arming.
+''' @return Zero-based trigger start frame index, or 0 if no rising zero-crossing found.
+FUNCTION TUI_FindWaveformTrigger (samples() AS SINGLE, totalFrames AS LONG, windowFrames AS LONG, sampleOffset AS LONG, sampleIncrement AS LONG, armThreshold AS SINGLE) AS LONG
+    TUI_FindWaveformTrigger = TUI_FindWaveformTriggerEx(samples(), totalFrames, windowFrames, 0, sampleOffset, sampleIncrement, armThreshold)
+END FUNCTION
+
+''' @brief Renders a connected staircase oscilloscope trace using CP437 box-drawing glyphs.
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param w Width in character columns.
+''' @param h Height in character rows.
+''' @param samples() Float audio sample array.
+''' @param startFrame Zero-based starting frame index in samples().
+''' @param windowFrames Number of audio frames to span horizontally across w columns.
+''' @param sampleOffset Zero-based channel offset (0 = Left/Mono, 1 = Right).
+''' @param sampleIncrement Stride between consecutive frames (1 = mono, 2 = stereo).
+''' @param gain Amplitude scale factor applied to samples before clamping to [-1.0, 1.0].
+''' @param fgColor Waveform foreground color.
+''' @param axisColor Center dotted reference line color.
+SUB TUI_WaveformPlot (x AS LONG, y AS LONG, w AS LONG, h AS LONG, samples() AS SINGLE, startFrame AS LONG, windowFrames AS LONG, sampleOffset AS LONG, sampleIncrement AS LONG, gain AS SINGLE, fgColor AS _UNSIGNED LONG, axisColor AS _UNSIGNED LONG)
+    DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
+    DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
+
+    IF w < 1 _ORELSE h < 1 THEN
+        COLOR origFg, origBg
+        EXIT SUB
+    END IF
+
+    ' Dotted center zero-reference line so horizontal trace line (CHR$(196)) stands out cleanly
+    DIM midRow AS LONG: midRow = h \ 2
+    COLOR axisColor, TUI_COLOR_BLACK
+    _PRINTSTRING (x, y + midRow), STRING$(w, __TUI_GLYPH_INACTIVE_DOT)
+
+    DIM arrLo AS LONG, availFrames AS LONG
+    IF NOT __TUI_WaveformGetRange(samples(), sampleOffset, sampleIncrement, arrLo, availFrames) THEN
+        COLOR origFg, origBg
+        EXIT SUB
+    END IF
+    IF windowFrames < 1 _ORELSE startFrame >= availFrames THEN
+        COLOR origFg, origBg
+        EXIT SUB
+    END IF
+
+    DIM safeStart AS LONG: safeStart = _MAX(0, startFrame)
+    DIM safeWindow AS LONG: safeWindow = _MIN(windowFrames, availFrames - safeStart)
+    IF safeWindow < 1 THEN
+        COLOR origFg, origBg
+        EXIT SUB
+    END IF
+
+    REDIM colRows(0 TO w - 1) AS LONG
+    REDIM connections(0 TO w - 1, 0 TO h - 1) AS LONG
+
+    DIM ampRows AS SINGLE: ampRows = CSNG(h - 1) * 0.5!
+    DIM col AS LONG
+
+    ' Map peak-preserving sample per column into discrete row coordinates
+    FOR col = 0 TO w - 1
+        DIM f0 AS LONG: f0 = safeStart + (col * safeWindow) \ w
+        DIM f1 AS LONG: f1 = safeStart + ((col + 1) * safeWindow) \ w - 1
+        IF f1 < f0 THEN f1 = f0
+        IF f1 >= availFrames THEN f1 = availFrames - 1
+
+        DIM peakSample AS SINGLE: peakSample = samples(arrLo + sampleOffset + f0 * sampleIncrement)
+        DIM peakAbs AS SINGLE: peakAbs = ABS(peakSample)
+        DIM f AS LONG
+        FOR f = f0 + 1 TO f1
+            DIM sVal AS SINGLE: sVal = samples(arrLo + sampleOffset + f * sampleIncrement)
+            IF ABS(sVal) > peakAbs THEN
+                peakSample = sVal
+                peakAbs = ABS(sVal)
+            END IF
+        NEXT f
+
+        DIM normVal AS SINGLE: normVal = _CLAMP(peakSample * gain, -1!, 1!)
+        colRows(col) = _CLAMP(midRow - CLNG(normVal * ampRows), 0, h - 1)
+    NEXT col
+
+    ' Build 4-neighbor connection bitmask for a continuous box-drawing staircase waveform
+    IF w = 1 THEN
+        connections(0, colRows(0)) = __TUI_WAVE_CON_LEFT OR __TUI_WAVE_CON_RIGHT
+    ELSE
+        DIM yStep AS LONG
+        FOR col = 0 TO w - 2
+            DIM y1 AS LONG: y1 = colRows(col)
+            DIM y2 AS LONG: y2 = colRows(col + 1)
+
+            connections(col, y1) = connections(col, y1) OR __TUI_WAVE_CON_RIGHT
+            connections(col + 1, y1) = connections(col + 1, y1) OR __TUI_WAVE_CON_LEFT
+
+            IF y2 > y1 THEN
+                FOR yStep = y1 TO y2 - 1
+                    connections(col + 1, yStep) = connections(col + 1, yStep) OR __TUI_WAVE_CON_DOWN
+                    connections(col + 1, yStep + 1) = connections(col + 1, yStep + 1) OR __TUI_WAVE_CON_UP
+                NEXT yStep
+            ELSEIF y2 < y1 THEN
+                FOR yStep = y1 TO y2 + 1 STEP -1
+                    connections(col + 1, yStep) = connections(col + 1, yStep) OR __TUI_WAVE_CON_UP
+                    connections(col + 1, yStep - 1) = connections(col + 1, yStep - 1) OR __TUI_WAVE_CON_DOWN
+                NEXT yStep
+            END IF
+        NEXT col
+    END IF
+
+    ' Render non-empty box-drawing glyphs across the grid
+    DIM r AS LONG
+    COLOR fgColor, TUI_COLOR_BLACK
+    FOR r = 0 TO h - 1
+        FOR col = 0 TO w - 1
+            DIM gCode AS _UNSIGNED _BYTE: gCode = TUI_WaveformGlyph(connections(col, r))
+            IF gCode > 0 THEN
+                _PRINTSTRING (x + col, y + r), CHR$(gCode)
+            END IF
+        NEXT col
+    NEXT r
+
+    COLOR origFg, origBg
+END SUB
+
+''' @brief Renders a unified scrollable list/table with optional row numbers, active marker/mask, keyboard navigation, and paired V/H scrollbars.
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param w Total width including text columns, optional gapWidth, and vertical scrollbar column.
+''' @param h Total visible rows.
+''' @param items() 1-based array of item strings (scrollable portion).
+''' @param totalItems Number of valid items in items().
+''' @param selectedIdx In/Out: 1-based selected item index.
+''' @param scrollOffset In/Out: 1-based top visible item index.
+''' @param hScrollOffset In/Out: 1-based horizontal text scroll offset.
+''' @param activeMask() Optional 1-based byte array highlighting active rows when opts.hasActiveMask is true.
+''' @param opts Visual and behavioral list options.
+''' @return 1-based index of item activated by mouse click or Enter, or 0 if none.
+FUNCTION TUI_ListViewEx (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS STRING, totalItems AS LONG, selectedIdx AS LONG, scrollOffset AS LONG, hScrollOffset AS LONG, activeMask() AS _BYTE, opts AS TUI_ListOptions) AS LONG
+    SHARED __TUI AS __TUI_Context
+
+    DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
+    DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
+
+    __TUI.widgetCount = __TUI.widgetCount + 1
+    DIM thisId AS LONG: thisId = __TUI.widgetCount
+    DIM itemActivated AS LONG
+
+    IF h < 1 _ORELSE w < 3 THEN
+        COLOR origFg, origBg
+        EXIT FUNCTION
+    END IF
+
+    DIM gapW AS LONG: gapW = _MAX(0, opts.gapWidth)
+    DIM textW AS LONG: textW = _MAX(1, w - 1 - gapW)
+    DIM vScrollX AS LONG: vScrollX = x + w - 1
+    DIM pfxW AS LONG
+    IF opts.showRowNumbers THEN
+        pfxW = 7 ' 2-char marker + "001. "
+    ELSEIF opts.activeIdx > 0 THEN
+        pfxW = 2 ' 2-char marker only
+    END IF
+    DIM contentW AS LONG: contentW = _MAX(1, textW - pfxW)
+
+    DIM maxScroll AS LONG: maxScroll = _MAX(1, totalItems - h + 1)
+    scrollOffset = _CLAMP(scrollOffset, 1, maxScroll)
+    IF totalItems > 0 THEN
+        selectedIdx = _CLAMP(selectedIdx, 1, totalItems)
+    END IF
+
+    DIM effHPage AS LONG: effHPage = _IIF(opts.hPageLen > 0, opts.hPageLen, contentW)
+    DIM effHContent AS LONG: effHContent = _MAX(effHPage, opts.hContentLen)
+    IF opts.showHScroll THEN
+        hScrollOffset = _CLAMP(hScrollOffset, 1, _MAX(1, effHContent - effHPage + 1))
+    END IF
+
+    DIM canInteract AS _BYTE
+    canInteract = (NOT __TUI_IsInputBlockedByModal) _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId)
+
+    ' Hover-select runs before confirm (so Enter confirms the hovered row) but skips during directional keys
+    DIM lvKey AS LONG: lvKey = Input_PeekKeyboardKey
+    DIM isDirNavKey AS _BYTE
+    isDirNavKey = (lvKey = _KEY_UP _ORELSE lvKey = 100208& _ORELSE lvKey = _KEY_DOWN _ORELSE lvKey = 100202& _ORELSE lvKey = _KEY_PAGEUP _ORELSE lvKey = 100209& _ORELSE lvKey = _KEY_PAGEDOWN _ORELSE lvKey = 100203& _ORELSE lvKey = _KEY_HOME _ORELSE lvKey = 100207& _ORELSE lvKey = _KEY_END _ORELSE lvKey = 100201&)
+
+    IF opts.hoverSelect _ANDALSO NOT isDirNavKey _ANDALSO canInteract _ANDALSO totalItems > 0 THEN
+        DIM hovRowXOk AS _BYTE: hovRowXOk = (__TUI.mousePos.x >= x _ANDALSO __TUI.mousePos.x <= x + textW - 0.001!)
+        DIM hovRowYOk AS _BYTE: hovRowYOk = (__TUI.mousePos.y >= y _ANDALSO __TUI.mousePos.y <= y + h - 0.001!)
+        IF hovRowXOk _ANDALSO hovRowYOk THEN
+            DIM hovItemIdx AS LONG: hovItemIdx = scrollOffset + (INT(__TUI.mousePos.y) - y)
+            IF hovItemIdx >= 1 _ANDALSO hovItemIdx <= totalItems THEN
+                selectedIdx = hovItemIdx
+            END IF
+        END IF
+    END IF
+
+    ' Keyboard navigation runs on the list itself (works even when totalItems <= h and V-scrollbar is disabled)
+    DIM listClientBounds AS Bounds2f
+    Bounds2f_Set x, y, x + w - 0.001!, y + h - 0.001!, listClientBounds
+    DIM isListFocused AS _BYTE: isListFocused = (__TUI.focusedId = thisId _ANDALSO __TUI.hasNavFocus)
+    DIM isVScrollFocused AS _BYTE: isVScrollFocused = (__TUI.focusedId = thisId + 1 _ANDALSO __TUI.hasNavFocus)
+    DIM isListHovered AS _BYTE: isListHovered = canInteract _ANDALSO Bounds2f_ContainsPoint(listClientBounds, __TUI.mousePos)
+
+    IF isListHovered _ORELSE isListFocused _ORELSE isVScrollFocused THEN
+        IF NOT __TUI_IsInputBlockedByModal _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId) THEN
+            DIM pageStep AS LONG: pageStep = _MAX(1, h - 1)
+            SELECT CASE lvKey
+                CASE _KEY_UP, 100208&
+                    IF totalItems > 0 THEN
+                        selectedIdx = _MAX(1, selectedIdx - 1)
+                        IF selectedIdx < scrollOffset THEN scrollOffset = selectedIdx
+                    END IF
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_DOWN, 100202&
+                    IF totalItems > 0 THEN
+                        selectedIdx = _MIN(totalItems, selectedIdx + 1)
+                        IF selectedIdx >= scrollOffset + h THEN scrollOffset = selectedIdx - h + 1
+                    END IF
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_PAGEUP, 100209&
+                    IF totalItems > 0 THEN
+                        selectedIdx = _MAX(1, selectedIdx - pageStep)
+                        IF selectedIdx < scrollOffset THEN scrollOffset = selectedIdx
+                    END IF
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_PAGEDOWN, 100203&
+                    IF totalItems > 0 THEN
+                        selectedIdx = _MIN(totalItems, selectedIdx + pageStep)
+                        IF selectedIdx >= scrollOffset + h THEN scrollOffset = selectedIdx - h + 1
+                    END IF
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_HOME, 100207&
+                    IF totalItems > 0 THEN
+                        selectedIdx = 1
+                        scrollOffset = 1
+                    END IF
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_END, 100201&
+                    IF totalItems > 0 THEN
+                        selectedIdx = totalItems
+                        scrollOffset = maxScroll
+                    END IF
+                    Input_ConsumeKeyboardKey
+                CASE INPUT_KEY_ENTER
+                    IF selectedIdx >= 1 _ANDALSO selectedIdx <= totalItems THEN
+                        itemActivated = selectedIdx
+                    END IF
+                    Input_ConsumeKeyboardKey
+                CASE 0
+                    IF isListFocused _ORELSE isVScrollFocused THEN
+                        IF __TUI.navConfirm THEN
+                            IF selectedIdx >= 1 _ANDALSO selectedIdx <= totalItems THEN
+                                itemActivated = selectedIdx
+                            END IF
+                            __TUI.navConfirm = _FALSE
+                            Input_ConsumeKeyboardKey
+                        ELSEIF totalItems > 0 THEN
+                            IF Input_NavUp THEN
+                                selectedIdx = _MAX(1, selectedIdx - 1)
+                                IF selectedIdx < scrollOffset THEN scrollOffset = selectedIdx
+                                Input_ConsumeNav
+                            ELSEIF Input_NavDown THEN
+                                selectedIdx = _MIN(totalItems, selectedIdx + 1)
+                                IF selectedIdx >= scrollOffset + h THEN scrollOffset = selectedIdx - h + 1
+                                Input_ConsumeNav
+                            END IF
+                        END IF
+                    END IF
+            END SELECT
+        END IF
+    END IF
+
+    ' Draw visible rows
+    DIM maskLo AS LONG: maskLo = LBOUND(activeMask)
+    DIM maskHi AS LONG: maskHi = UBOUND(activeMask)
+    DIM r AS LONG
+    FOR r = 0 TO h - 1
+        DIM itemIdx AS LONG: itemIdx = scrollOffset + r
+        DIM drawY AS LONG: drawY = y + r
+
+        IF itemIdx <= totalItems THEN
+            DIM isRowActive AS _BYTE: isRowActive = _FALSE
+            IF opts.hasActiveMask _ANDALSO itemIdx >= maskLo _ANDALSO itemIdx <= maskHi THEN
+                isRowActive = (activeMask(itemIdx) <> 0)
+            END IF
+
+            DIM isMarked AS _BYTE: isMarked = (opts.activeIdx > 0 _ANDALSO itemIdx = opts.activeIdx)
+            DIM pfxMark AS STRING: pfxMark = ""
+            DIM pfxRest AS STRING: pfxRest = ""
+            IF pfxW > 0 THEN
+                IF isMarked THEN
+                    pfxMark = opts.activeMarker
+                ELSE
+                    pfxMark = "  "
+                END IF
+                IF opts.showRowNumbers THEN
+                    pfxRest = RIGHT$("00" + _TOSTR$(itemIdx), 3) + ". "
+                END IF
+            END IF
+
+            DIM rawItem AS STRING: rawItem = items(itemIdx)
+            DIM itemStr AS STRING
+            IF hScrollOffset > 1 THEN
+                IF LEN(rawItem) >= hScrollOffset THEN
+                    itemStr = MID$(rawItem, hScrollOffset, contentW)
+                ELSE
+                    itemStr = ""
+                END IF
+            ELSE
+                itemStr = MID$(rawItem, 1, contentW)
+            END IF
+            IF LEN(itemStr) < contentW THEN itemStr = itemStr + SPACE$(contentW - LEN(itemStr))
+
+            DIM isSelected AS _BYTE: isSelected = (itemIdx = selectedIdx)
+            DIM rowBounds AS Bounds2f
+            Bounds2f_Set x, drawY, x + textW - 0.001!, drawY + 0.999!, rowBounds
+            DIM isRowHovered AS _BYTE
+            IF canInteract THEN
+                isRowHovered = Bounds2f_ContainsPoint(rowBounds, __TUI.mousePos)
+            END IF
+
+            IF isRowHovered _ANDALSO __TUI.mousePressedL THEN
+                __TUI.focusedId = thisId
+            END IF
+
+            IF isRowHovered _ANDALSO (__TUI.activeId = 0 _ORELSE (__TUI.activeId = thisId _ANDALSO __TUI.activePart <> __TUI_PART_THUMB_V)) _ANDALSO TUI_IsMouseClickedInBounds(rowBounds) THEN
+                selectedIdx = itemIdx
+                isSelected = _TRUE
+                itemActivated = itemIdx
+                __TUI.activeId = 0
+                __TUI.activePart = __TUI_PART_NONE
+                TUI_ConsumeClick
+            END IF
+
+            IF isRowHovered THEN
+                IF isRowActive THEN
+                    COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_ON_HOVER_BG
+                ELSE
+                    COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG
+                END IF
+                _PRINTSTRING (x, drawY), pfxMark + pfxRest + itemStr
+            ELSEIF isSelected THEN
+                IF isRowActive THEN
+                    COLOR TUI_COLOR_GREEN, TUI_THEME_SEL_BG
+                ELSE
+                    COLOR TUI_THEME_SEL_FG, TUI_THEME_SEL_BG
+                END IF
+                _PRINTSTRING (x, drawY), pfxMark + pfxRest + itemStr
+            ELSEIF isRowActive THEN
+                COLOR TUI_THEME_STATUS_OK_FG, TUI_THEME_SURFACE_BG
+                _PRINTSTRING (x, drawY), pfxMark + pfxRest + itemStr
+            ELSE
+                IF isMarked _ANDALSO pfxW > 0 THEN
+                    COLOR TUI_THEME_STATUS_OK_FG, TUI_THEME_SURFACE_BG
+                    _PRINTSTRING (x, drawY), pfxMark
+                    COLOR TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+                    _PRINTSTRING (x + LEN(pfxMark), drawY), pfxRest + itemStr
+                ELSE
+                    COLOR TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+                    _PRINTSTRING (x, drawY), pfxMark + pfxRest + itemStr
+                END IF
+            END IF
+        ELSE
+            COLOR TUI_THEME_SURFACE_BG, TUI_THEME_SURFACE_BG
+            _PRINTSTRING (x, drawY), SPACE$(textW)
+        END IF
+    NEXT r
+
+    ' Restore caller colors before rendering scrollbars so row highlight backgrounds never bleed onto bars
+    COLOR origFg, origBg
+
+    ' Vertical scrollbar handles plain mouse wheel, arrow/page clicks, and forgiving thumb drag
+    DIM prevScroll AS LONG: prevScroll = scrollOffset
+    scrollOffset = TUI_ScrollBarVEx(vScrollX, y, h, scrollOffset, h, totalItems, x, w)
+
+    ' Sync selectedIdx into viewport when scrollOffset was moved via scrollbar wheel/drag/click
+    IF scrollOffset <> prevScroll _ANDALSO totalItems > 0 THEN
+        IF selectedIdx < scrollOffset THEN
+            selectedIdx = scrollOffset
+        ELSEIF selectedIdx >= scrollOffset + h THEN
+            selectedIdx = _MIN(totalItems, scrollOffset + h - 1)
+        END IF
+    END IF
+
+    ' Optional paired horizontal scrollbar on row y + h with corner junction
+    IF opts.showHScroll THEN
+        COLOR origFg, origBg
+        hScrollOffset = TUI_ScrollBarHEx(x, y + h, textW, hScrollOffset, effHPage, effHContent, y, h + 1)
+        COLOR TUI_THEME_TRACK_FG, TUI_THEME_SURFACE_BG
+        _PRINTSTRING (vScrollX, y + h), __TUI_GLYPH_CORNER_BR
+    END IF
+
+    COLOR origFg, origBg
+    TUI_ListViewEx = itemActivated
+END FUNCTION
+
+''' @brief Renders a scrollable selection list with item hover, selection, and scrollbar.
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param w Total list width in characters.
+''' @param h Total visible lines.
+''' @param items() Array of string items.
+''' @param totalItems Number of valid items in items().
+''' @param selectedIdx In/Out: 1-based index of currently selected item.
+''' @param scrollOffset In/Out: 1-based index of top visible item.
+''' @param hScrollOffset 1-based horizontal text scroll offset.
+''' @return 1-based index of item activated by mouse click or Enter, or 0 if none.
+FUNCTION TUI_ScrollListEx (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS STRING, totalItems AS LONG, selectedIdx AS LONG, scrollOffset AS LONG, hScrollOffset AS LONG) AS LONG
+    DIM opts AS TUI_ListOptions
+    opts.hoverSelect = _TRUE
+    opts.gapWidth = 1
+    DIM dummyMask(1 TO 1) AS _BYTE
+    DIM hOff AS LONG: hOff = hScrollOffset
+    TUI_ScrollListEx = TUI_ListViewEx(x, y, w, h, items(), totalItems, selectedIdx, scrollOffset, hOff, dummyMask(), opts)
+END FUNCTION
+
+''' @brief Renders a scrollable selection list with item hover, selection, and scrollbar.
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param w Total list width in characters.
+''' @param h Total visible lines.
+''' @param items() Array of string items.
+''' @param totalItems Number of valid items in items().
+''' @param selectedIdx In/Out: 1-based index of currently selected item.
+''' @param scrollOffset In/Out: 1-based index of top visible item.
+''' @return 1-based index of item activated by mouse click, or 0 if none.
+FUNCTION TUI_ScrollList (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS STRING, totalItems AS LONG, selectedIdx AS LONG, scrollOffset AS LONG) AS LONG
+    TUI_ScrollList = TUI_ScrollListEx(x, y, w, h, items(), totalItems, selectedIdx, scrollOffset, 1)
+END FUNCTION
+
+''' @brief Starts a new Immediate-Mode TUI frame, polling input and updating focus state.
+SUB TUI_Begin ()
+    SHARED __TUI AS __TUI_Context
+
+    IF NOT __TUI.initialized THEN
+        __TUI.initialized = _TRUE
+        __TUI.lastScrubTime = -1
+    END IF
+
+    __TUI.inFrame = _TRUE
+    __TUI.widgetCount = 0
+    __TUI.hotId = 0
+    __TUI.inModal = _FALSE
+    __TUI.modalFirstWidgetId = 0
+    __TUI.modalLastWidgetId = 0
+
+    ' Poll mouse state: track press down, held state, and click release
+    __TUI.mousePressedL = Input_WasMouseButtonPressed(INPUT_MOUSE_BUTTON_LEFT)
+    __TUI.mouseDownL = Input_IsMouseButtonDown(INPUT_MOUSE_BUTTON_LEFT)
+    __TUI.mouseClickedL = Input_WasMouseButtonClicked(INPUT_MOUSE_BUTTON_LEFT)
+    __TUI.mousePressedR = Input_WasMouseButtonPressed(INPUT_MOUSE_BUTTON_RIGHT)
+    __TUI.mouseClickedR = Input_WasMouseButtonClicked(INPUT_MOUSE_BUTTON_RIGHT)
+
+    __TUI.prevMousePos = __TUI.mousePos
+    Input_GetMousePosition __TUI.mousePos
+
+    ' If mouse moved or was clicked, prefer mouse over keyboard focus ring
+    IF (INT(__TUI.mousePos.x) <> INT(__TUI.prevMousePos.x) _ORELSE INT(__TUI.mousePos.y) <> INT(__TUI.prevMousePos.y) _ORELSE __TUI.mousePressedL _ORELSE __TUI.mousePressedR) THEN
+        __TUI.hasNavFocus = _FALSE
+    END IF
+
+    ' If mouse released and no click was registered this frame, clear active drag state
+    IF NOT __TUI.mouseDownL _ANDALSO NOT __TUI.mouseClickedL THEN
+        __TUI.activeId = 0
+        __TUI.activePart = 0
+        __TUI.thumbDragOffset = 0
+        __TUI.thumbDragStartPos = 0
+        __TUI.thumbDragStartOffset = 0
+    END IF
+
+    ' Poll navigation keys and gamepad controls without consuming prematurely
+    DIM k AS LONG: k = Input_PeekKeyboardKey
+    __TUI.navNext = _FALSE
+    __TUI.navPrev = _FALSE
+
+    IF k = INPUT_KEY_TAB THEN
+        Input_ConsumeKeyboardKey
+        IF Input_IsShiftDown THEN
+            __TUI.navPrev = _TRUE
+        ELSE
+            __TUI.navNext = _TRUE
+        END IF
+        __TUI.hasNavFocus = _TRUE
+    ELSEIF Input_GetGamepadButtonPressed(INPUT_GAMEPAD_BUTTON_RB, 1) THEN
+        __TUI.navNext = _TRUE
+        __TUI.hasNavFocus = _TRUE
+    ELSEIF Input_GetGamepadButtonPressed(INPUT_GAMEPAD_BUTTON_LB, 1) THEN
+        __TUI.navPrev = _TRUE
+        __TUI.hasNavFocus = _TRUE
+    ELSEIF Input_IsGamepadNavActive THEN
+        __TUI.hasNavFocus = _TRUE
+        IF __TUI.focusedId = 0 _ANDALSO __TUI.totalWidgets > 0 THEN
+            __TUI.focusedId = 1
+        END IF
+    END IF
+
+    ' Cycle focused widget
+    IF __TUI.navNext THEN
+        __TUI.focusedId = __TUI.focusedId + 1
+        IF __TUI.totalWidgets > 0 _ANDALSO __TUI.focusedId > __TUI.totalWidgets THEN
+            __TUI.focusedId = 1
+        END IF
+    ELSEIF __TUI.navPrev THEN
+        __TUI.focusedId = __TUI.focusedId - 1
+        IF __TUI.totalWidgets > 0 _ANDALSO __TUI.focusedId < 1 THEN
+            __TUI.focusedId = __TUI.totalWidgets
+        END IF
+    END IF
+
+    ' Action confirmations (only active when nav focus is engaged)
+    __TUI.navConfirm = (__TUI.hasNavFocus _ANDALSO (k = INPUT_KEY_ENTER _ORELSE k = INPUT_KEY_SPACE)) _ORELSE Input_GetGamepadButtonPressed(INPUT_GAMEPAD_BUTTON_A, 1)
+    __TUI.navSolo = (__TUI.hasNavFocus _ANDALSO (k = INPUT_KEY_UPPER_S _ORELSE k = INPUT_KEY_LOWER_S _ORELSE (k = INPUT_KEY_ENTER _ANDALSO Input_IsShiftDown))) _ORELSE Input_GetGamepadButtonPressed(INPUT_GAMEPAD_BUTTON_Y, 1)
+END SUB
+
+''' @brief Ends the Immediate-Mode TUI frame, clamping focus and flushing state.
+SUB TUI_End ()
+    SHARED __TUI AS __TUI_Context
+
+    __TUI.totalWidgets = __TUI.widgetCount
+    IF __TUI.modalActive _ANDALSO __TUI.modalFirstWidgetId > 0 _ANDALSO __TUI.modalLastWidgetId >= __TUI.modalFirstWidgetId THEN
+        IF __TUI.navNext _ANDALSO __TUI.focusedId > __TUI.modalLastWidgetId THEN
+            __TUI.focusedId = __TUI.modalFirstWidgetId
+        ELSEIF __TUI.navPrev _ANDALSO __TUI.focusedId < __TUI.modalFirstWidgetId THEN
+            __TUI.focusedId = __TUI.modalLastWidgetId
+        ELSE
+            __TUI.focusedId = _CLAMP(__TUI.focusedId, __TUI.modalFirstWidgetId, __TUI.modalLastWidgetId)
+        END IF
+    ELSEIF __TUI.totalWidgets > 0 THEN
+        __TUI.focusedId = _CLAMP(__TUI.focusedId, 1, __TUI.totalWidgets)
+    ELSE
+        __TUI.focusedId = 0
+    END IF
+
+    IF __TUI.mouseClickedL THEN
+        __TUI.activeId = 0
+        __TUI.activePart = 0
+    END IF
+
+    __TUI.inFrame = _FALSE
+END SUB
+
+''' @brief Explicitly consumes the left mouse button click event for the rest of the frame.
+SUB TUI_ConsumeClick ()
+    SHARED __TUI AS __TUI_Context
+    __TUI.mouseClickedL = _FALSE
+    Input_ConsumeMouseButtonClick INPUT_MOUSE_BUTTON_LEFT
+END SUB
+
+''' @brief Accumulates fractional mouse wheel deltas for integer-stepped widgets and returns whole steps to apply.
+''' @param accum Carried fractional remainder (in step units) for the active widget.
+''' @param accumId Widget ID currently owning accum.
+''' @param widgetId Current widget ID.
+''' @param delta Raw wheel delta (DOUBLE precision from _MOUSEWHEEL).
+''' @param scale Steps per full wheel notch (e.g. 1.0 for progress bars, 3.0 for scrollbars).
+''' @return Whole signed steps to apply this frame.
+FUNCTION __TUI_AccumulateWheelSteps (accum AS DOUBLE, accumId AS LONG, widgetId AS LONG, delta AS DOUBLE, scale AS DOUBLE) AS LONG
+    IF widgetId <> accumId THEN
+        accum = 0#
+        accumId = widgetId
+    END IF
+    IF delta <> 0# _ANDALSO ((accum > 0# _ANDALSO delta < 0#) _ORELSE (accum < 0# _ANDALSO delta > 0#)) THEN
+        accum = 0#
+    END IF
+    accum = accum + delta * scale
+    DIM steps AS LONG: steps = FIX(accum)
+    accum = accum - CDBL(steps)
+    __TUI_AccumulateWheelSteps = steps
+END FUNCTION
+
+''' @brief Configures modal dialog state for the current TUI frame.
+''' @param active _TRUE if a modal dialog is presented, _FALSE otherwise.
+''' @param x Character column of top-left corner of modal dialog.
+''' @param y Character row of top-left corner of modal dialog.
+''' @param w Total width in characters of modal dialog.
+''' @param h Total height in characters of modal dialog.
+SUB TUI_SetModalState (active AS _BYTE, x AS LONG, y AS LONG, w AS LONG, h AS LONG)
+    SHARED __TUI AS __TUI_Context
+    __TUI.modalActive = active
+    IF active THEN
+        Bounds2f_Set x, y, x + w - 0.001!, y + h - 0.001!, __TUI.modalBounds
+    ELSE
+        Bounds2f_Set 0!, 0!, 0!, 0!, __TUI.modalBounds
+    END IF
+    __TUI.inModal = _FALSE
+    IF NOT active THEN
+        __TUI.modalFirstWidgetId = 0
+        __TUI.modalLastWidgetId = 0
+    END IF
+END SUB
+
+''' @brief Marks the beginning of widgets belonging to the active modal dialog.
+SUB TUI_ModalBegin ()
+    SHARED __TUI AS __TUI_Context
+    __TUI.inModal = _TRUE
+    __TUI.modalFirstWidgetId = __TUI.widgetCount + 1
+END SUB
+
+''' @brief Marks the end of widgets belonging to the active modal dialog and absorbs unhandled events.
+SUB TUI_ModalEnd ()
+    SHARED __TUI AS __TUI_Context
+    __TUI.modalLastWidgetId = __TUI.widgetCount
+    __TUI.inModal = _FALSE
+    IF __TUI.mouseClickedL THEN TUI_ConsumeClick
+    IF __TUI.mouseClickedR THEN
+        __TUI.mouseClickedR = _FALSE
+        Input_ConsumeMouseButtonClick INPUT_MOUSE_BUTTON_RIGHT
+    END IF
+    Input_ConsumeMouseScrollWheel
+    Input_ConsumeNav
+    __TUI.navConfirm = _FALSE
+    __TUI.navSolo = _FALSE
+    DIM modalKey AS LONG: modalKey = Input_PeekKeyboardKey
+    IF modalKey <> 0 _ANDALSO modalKey <> _KEY_ESC THEN
+        Input_ConsumeKeyboardKey
+    END IF
+END SUB
+
+''' @brief Returns a legible muted/trough foreground color for the given background surface.
+''' @param bgCol Background color index behind the glyph.
+''' @return TUI_THEME_MUTED_ON_CHROME_FG on gray status bars, TUI_THEME_MUTED_FG otherwise.
+FUNCTION __TUI_MutedFg (bgCol AS _UNSIGNED LONG) AS LONG
+    IF bgCol = TUI_THEME_CHROME_BG THEN
+        __TUI_MutedFg = TUI_THEME_MUTED_ON_CHROME_FG
+    ELSE
+        __TUI_MutedFg = TUI_THEME_MUTED_FG
+    END IF
+END FUNCTION
+
+''' @brief Checks if mouse interaction is blocked by an active modal dialog.
+''' @return _TRUE if mouse interaction is blocked for the current widget, _FALSE otherwise.
+FUNCTION __TUI_IsInputBlockedByModal () AS _BYTE
+    SHARED __TUI AS __TUI_Context
+    IF NOT __TUI.modalActive THEN EXIT FUNCTION
+    IF __TUI.inModal THEN EXIT FUNCTION
+    __TUI_IsInputBlockedByModal = _TRUE
+END FUNCTION
+
+''' @brief Tests if the left mouse button was clicked inside a rectangle, respecting active widget exclusivity.
+''' @param x1 Left character column.
+''' @param y1 Top character row.
+''' @param x2 Right character column.
+''' @param y2 Bottom character row.
+''' @return _TRUE if left mouse was pressed and released inside the rectangle and no active widget captured the mouse.
+FUNCTION TUI_IsMouseClickedInRect (x1 AS SINGLE, y1 AS SINGLE, x2 AS SINGLE, y2 AS SINGLE) AS _BYTE
+    SHARED __TUI AS __TUI_Context
+    IF NOT __TUI.mouseClickedL THEN EXIT FUNCTION
+    IF __TUI_IsInputBlockedByModal THEN EXIT FUNCTION
+
+    IF Input_WasMouseButtonClicked(INPUT_MOUSE_BUTTON_LEFT) THEN
+        TUI_IsMouseClickedInRect = Input_IsMouseClickInRect(INPUT_MOUSE_BUTTON_LEFT, x1, y1, x2, y2)
+    ELSE
+        DIM minX AS SINGLE: minX = _MIN(x1, x2)
+        DIM maxX AS SINGLE: maxX = _MAX(x1, x2)
+        DIM minY AS SINGLE: minY = _MIN(y1, y2)
+        DIM maxY AS SINGLE: maxY = _MAX(y1, y2)
+        DIM px AS SINGLE: px = __TUI.mousePos.x
+        DIM py AS SINGLE: py = __TUI.mousePos.y
+        TUI_IsMouseClickedInRect = px >= minX _ANDALSO px <= maxX _ANDALSO py >= minY _ANDALSO py <= maxY
+    END IF
+END FUNCTION
+
+''' @brief Tests if the left mouse button was clicked inside a Bounds2f region, respecting active widget exclusivity.
+''' @param bounds Bounding box.
+''' @return _TRUE if left mouse was pressed and released inside bounds and no active widget captured the mouse.
+FUNCTION TUI_IsMouseClickedInBounds (bounds AS Bounds2f) AS _BYTE
+    TUI_IsMouseClickedInBounds = TUI_IsMouseClickedInRect(bounds.lt.x, bounds.lt.y, bounds.rb.x, bounds.rb.y)
+END FUNCTION
+
+''' @brief Internal helper to render a 3-line tall 3D button box with VB-DOS directional lighting without drop shadows.
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param w Total button width in characters (including borders).
+''' @param text The button caption text.
+''' @param isSunken _TRUE if button is pressed or actively toggled, _FALSE if raised.
+''' @param isFocused _TRUE to draw double-line border for focused button, _FALSE for single-line.
+''' @param bgCol Background color index.
+''' @param fgCol Caption text color index.
+''' @param hiCol Highlight border color index (simulated top-left light).
+''' @param loCol Shadow border color index (simulated bottom-right shadow).
+SUB __TUI_DrawButton (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isSunken AS _BYTE, isFocused AS _BYTE, bgCol AS LONG, fgCol AS LONG, hiCol AS LONG, loCol AS LONG)
+    DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
+    DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
+    DIM innerW AS LONG: innerW = _MAX(1, w - 2)
+    DIM padLen AS LONG: padLen = innerW - LEN(text)
+    DIM lPad AS LONG, rPad AS LONG
+    IF padLen > 0 THEN
+        lPad = padLen \ 2
+        rPad = padLen - lPad
+    ELSE
+        lPad = 0
+        rPad = 0
+    END IF
+
+    ' In VB-DOS 1.0, interior label does not shift when pressed;
+    ' the directional lighting inversion alone simulates depression.
+    DIM faceStr AS STRING
+    faceStr = SPACE$(lPad) + text + SPACE$(rPad)
+    IF LEN(faceStr) > innerW THEN faceStr = MID$(faceStr, 1, innerW)
+
+    ' Select line drawing characters: double-line if focused, single-line if non-focused
+    DIM chTL AS LONG, chTR AS LONG, chBL AS LONG, chBR AS LONG, chH AS LONG, chV AS LONG
+    IF isFocused THEN
+        chTL = 201 ' Double top-left
+        chTR = 187 ' Double top-right
+        chBL = 200 ' Double bottom-left
+        chBR = 188 ' Double bottom-right
+        chH = 205 ' Double horizontal
+        chV = 186 ' Double vertical
+    ELSE
+        chTL = 218 ' Single top-left
+        chTR = 191 ' Single top-right
+        chBL = 192 ' Single bottom-left
+        chBR = 217 ' Single bottom-right
+        chH = 196 ' Single horizontal
+        chV = 179 ' Single vertical
+    END IF
+
+    DIM hLine AS STRING: hLine = STRING$(innerW, chH)
+
+    ' In VB-DOS directional lighting:
+    ' Raised: Top and Left are highlight (hiCol), Bottom and Right are shadow (loCol).
+    ' Sunken: Top and Left are shadow (loCol), Bottom and Right are highlight (hiCol).
+    DIM tlCol AS LONG, brCol AS LONG
+    IF isSunken THEN
+        tlCol = loCol: brCol = hiCol
+    ELSE
+        tlCol = hiCol: brCol = loCol
+    END IF
+
+    ' Line 1: Top border (top-left corner and horizontal line in tlCol, top-right corner in brCol)
+    COLOR tlCol, bgCol
+    _PRINTSTRING (x, y), CHR$(chTL) + hLine
+    COLOR brCol, bgCol
+    _PRINTSTRING (x + w - 1, y), CHR$(chTR)
+
+    ' Line 2: Left border (tlCol), Button face text (fgCol), Right border (brCol)
+    COLOR tlCol, bgCol
+    _PRINTSTRING (x, y + 1), CHR$(chV)
+    COLOR fgCol, bgCol
+    _PRINTSTRING (x + 1, y + 1), faceStr
+    COLOR brCol, bgCol
+    _PRINTSTRING (x + w - 1, y + 1), CHR$(chV)
+
+    ' Line 3: Bottom border (bottom-left corner in tlCol, horizontal line and bottom-right corner in brCol)
+    COLOR tlCol, bgCol
+    _PRINTSTRING (x, y + 2), CHR$(chBL)
+    COLOR brCol, bgCol
+    _PRINTSTRING (x + 1, y + 2), hLine + CHR$(chBR)
+
+    COLOR origFg, origBg
+END SUB
+
+''' @brief Renders an interactive 3-line tall VB-DOS style push button with optional disabled state.
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param w Total button width in characters (including borders).
+''' @param text The button caption text.
+''' @param isDisabled _TRUE to render grayed out and disable all mouse/keyboard interaction.
+''' @return _TRUE if clicked by mouse release or confirmed via keyboard/controller, _FALSE otherwise.
+FUNCTION TUI_ButtonEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isDisabled AS _BYTE) AS _BYTE
+    SHARED __TUI AS __TUI_Context
+
+    IF isDisabled THEN
+        __TUI_DrawButton x, y, w, text, _FALSE, _FALSE, TUI_THEME_SURFACE_BG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG
+        EXIT FUNCTION
+    END IF
+
+    __TUI.widgetCount = __TUI.widgetCount + 1
+    DIM thisId AS LONG: thisId = __TUI.widgetCount
+    DIM isClicked AS _BYTE
+
+    ' Hit detection across all 3 lines
+    DIM b AS Bounds2f
+    Bounds2f_Set x, y, x + w - 0.001!, y + 2.999!, b
+    DIM isHovered AS _BYTE
+    IF NOT __TUI_IsInputBlockedByModal THEN
+        isHovered = Bounds2f_ContainsPoint(b, __TUI.mousePos) _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId)
+    END IF
+
+    IF isHovered THEN
+        __TUI.hotId = thisId
+        ' Mouse press down captures active state
+        IF __TUI.mousePressedL THEN
+            __TUI.activeId = thisId
+            __TUI.focusedId = thisId
+        END IF
+    END IF
+
+    ' Clicking occurs on mouse release only if this button was active (pressed) and is still hovered
+    IF __TUI.activeId = thisId _ANDALSO __TUI.mouseClickedL _ANDALSO isHovered THEN
+        isClicked = _TRUE
+        __TUI.activeId = 0
+        TUI_ConsumeClick
+    END IF
+
+    ' Keyboard / Controller focus confirmation (visual focus ring gated on hasNavFocus)
+    DIM isFocused AS _BYTE: isFocused = (__TUI.focusedId = thisId)
+    IF isFocused _ANDALSO __TUI.navConfirm _ANDALSO NOT __TUI_IsInputBlockedByModal THEN
+        isClicked = _TRUE
+        __TUI.navConfirm = _FALSE
+        Input_ConsumeKeyboardKey
+    END IF
+    DIM hasFocusRing AS _BYTE: hasFocusRing = (isFocused _ANDALSO __TUI.hasNavFocus)
+
+    ' Button is pressed (sunken) when held down by mouse while hovering, or during keyboard confirmation
+    DIM isPressed AS _BYTE
+    isPressed = ((__TUI.activeId = thisId _ANDALSO __TUI.mouseDownL _ANDALSO isHovered) _ORELSE isClicked)
+
+    IF isPressed THEN
+        __TUI_DrawButton x, y, w, text, _TRUE, hasFocusRing, TUI_THEME_CTRL_BG, TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+    ELSEIF isHovered THEN
+        __TUI_DrawButton x, y, w, text, _FALSE, hasFocusRing, TUI_THEME_CTRL_HOVER_BG, TUI_THEME_CTRL_HOVER_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+    ELSEIF hasFocusRing THEN
+        __TUI_DrawButton x, y, w, text, _FALSE, _TRUE, TUI_THEME_FOCUS_BG, TUI_THEME_FOCUS_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+    ELSE
+        __TUI_DrawButton x, y, w, text, _FALSE, _FALSE, TUI_THEME_CTRL_BG, TUI_THEME_CTRL_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+    END IF
+
+    TUI_ButtonEx = isClicked
+END FUNCTION
+
+''' @brief Renders an interactive 3-line tall VB-DOS style push button.
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param w Total button width in characters (including borders).
+''' @param text The button caption text.
+''' @return _TRUE if clicked by mouse release or confirmed via keyboard/controller, _FALSE otherwise.
+FUNCTION TUI_Button (x AS LONG, y AS LONG, w AS LONG, text AS STRING) AS _BYTE
+    TUI_Button = TUI_ButtonEx(x, y, w, text, _FALSE)
+END FUNCTION
+
+''' @brief Renders an interactive 3-line tall VB-DOS style toggle button with custom active (ON) colors.
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param w Total button width in characters (including borders).
+''' @param text The button caption text.
+''' @param isToggled Current toggle state (_TRUE = active/sunken).
+''' @param isDisabled _TRUE to render grayed out and disable interaction.
+''' @param onBg Background color while toggled ON.
+''' @param onFg Caption text color while toggled ON.
+''' @param onHoverBg Background color while toggled ON and hovered/pressed.
+''' @param onHoverFg Caption text color while toggled ON and hovered/pressed.
+''' @return _TRUE if clicked/confirmed to toggle state.
+FUNCTION TUI_ToggleButtonColorEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isToggled AS _BYTE, isDisabled AS _BYTE, onBg AS LONG, onFg AS LONG, onHoverBg AS LONG, onHoverFg AS LONG) AS _BYTE
+    SHARED __TUI AS __TUI_Context
+
+    IF isDisabled THEN
+        __TUI_DrawButton x, y, w, text, isToggled, _FALSE, TUI_THEME_SURFACE_BG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG, TUI_THEME_MUTED_FG
+        EXIT FUNCTION
+    END IF
+
+    __TUI.widgetCount = __TUI.widgetCount + 1
+    DIM thisId AS LONG: thisId = __TUI.widgetCount
+    DIM isClicked AS _BYTE
+
+    DIM b AS Bounds2f
+    Bounds2f_Set x, y, x + w - 0.001!, y + 2.999!, b
+    DIM isHovered AS _BYTE
+    IF NOT __TUI_IsInputBlockedByModal THEN
+        isHovered = Bounds2f_ContainsPoint(b, __TUI.mousePos) _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId)
+    END IF
+
+    IF isHovered THEN
+        __TUI.hotId = thisId
+        IF __TUI.mousePressedL THEN
+            __TUI.activeId = thisId
+            __TUI.focusedId = thisId
+        END IF
+    END IF
+
+    IF __TUI.activeId = thisId _ANDALSO __TUI.mouseClickedL _ANDALSO isHovered THEN
+        isClicked = _TRUE
+        __TUI.activeId = 0
+        TUI_ConsumeClick
+    END IF
+
+    DIM isFocused AS _BYTE: isFocused = (__TUI.focusedId = thisId)
+    IF isFocused _ANDALSO __TUI.navConfirm _ANDALSO NOT __TUI_IsInputBlockedByModal THEN
+        isClicked = _TRUE
+        __TUI.navConfirm = _FALSE
+        Input_ConsumeKeyboardKey
+    END IF
+    DIM hasFocusRing AS _BYTE: hasFocusRing = (isFocused _ANDALSO __TUI.hasNavFocus)
+
+    DIM isPressed AS _BYTE
+    isPressed = ((__TUI.activeId = thisId _ANDALSO __TUI.mouseDownL _ANDALSO isHovered) _ORELSE isClicked)
+    DIM showSunken AS _BYTE: showSunken = isPressed _ORELSE isToggled
+
+    IF isPressed THEN
+        IF isToggled THEN
+            __TUI_DrawButton x, y, w, text, _TRUE, hasFocusRing, onHoverBg, onHoverFg, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+        ELSE
+            __TUI_DrawButton x, y, w, text, _TRUE, hasFocusRing, TUI_THEME_CTRL_BG, TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+        END IF
+    ELSEIF isHovered THEN
+        IF isToggled THEN
+            __TUI_DrawButton x, y, w, text, showSunken, hasFocusRing, onHoverBg, onHoverFg, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+        ELSE
+            __TUI_DrawButton x, y, w, text, showSunken, hasFocusRing, TUI_THEME_CTRL_HOVER_BG, TUI_THEME_CTRL_HOVER_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+        END IF
+    ELSEIF isToggled THEN
+        __TUI_DrawButton x, y, w, text, _TRUE, hasFocusRing, onBg, onFg, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+    ELSEIF hasFocusRing THEN
+        __TUI_DrawButton x, y, w, text, _FALSE, _TRUE, TUI_THEME_FOCUS_BG, TUI_THEME_FOCUS_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+    ELSE
+        __TUI_DrawButton x, y, w, text, _FALSE, _FALSE, TUI_THEME_CTRL_BG, TUI_THEME_CTRL_FG, TUI_THEME_BORDER_HI, TUI_THEME_ACTIVE_TEXT_FG
+    END IF
+
+    TUI_ToggleButtonColorEx = isClicked
+END FUNCTION
+
+''' @brief Renders an interactive 3-line tall VB-DOS style toggle button with optional disabled state.
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param w Total button width in characters (including borders).
+''' @param text The button caption text.
+''' @param isToggled Current toggle state (_TRUE = active/sunken).
+''' @param isDisabled _TRUE to render grayed out and disable interaction.
+''' @return _TRUE if clicked/confirmed to toggle state.
+FUNCTION TUI_ToggleButtonEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isToggled AS _BYTE, isDisabled AS _BYTE) AS _BYTE
+    TUI_ToggleButtonEx = TUI_ToggleButtonColorEx(x, y, w, text, isToggled, isDisabled, TUI_THEME_ON_BG, TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_ON_HOVER_BG, TUI_THEME_ACTIVE_TEXT_FG)
+END FUNCTION
+
+''' @brief Renders an interactive 3-line tall VB-DOS style toggle button with raised/sunken state.
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param w Total button width in characters (including borders).
+''' @param text The button caption text.
+''' @param isToggled Current toggle state (_TRUE = active/sunken).
+''' @return _TRUE if clicked/confirmed to toggle state.
+FUNCTION TUI_ToggleButton (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isToggled AS _BYTE) AS _BYTE
+    TUI_ToggleButton = TUI_ToggleButtonEx(x, y, w, text, isToggled, _FALSE)
+END FUNCTION
+
+''' @brief Renders an interactive channel badge with live Mute and Solo indicators.
+''' @param x Character column.
+''' @param y Character row.
+''' @param ch Channel index (0-based).
+''' @param badgeText Channel subtype badge text (e.g. "PCM", "AM ", "FMm", "FMd").
+''' @param isMuted Whether the channel is currently muted.
+''' @param isSoloed Whether the channel is currently soloed.
+''' @param outAction Output action code: TUI_CHANNEL_ACTION_NONE, TUI_CHANNEL_ACTION_MUTE, or TUI_CHANNEL_ACTION_SOLO.
+''' @return _TRUE if an action occurred, _FALSE otherwise.
+FUNCTION TUI_ChannelBadge (x AS LONG, y AS LONG, ch AS LONG, badgeText AS STRING, isMuted AS _BYTE, isSoloed AS _BYTE, outAction AS _BYTE) AS _BYTE
+    SHARED __TUI AS __TUI_Context
+
+    DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
+    DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
+
+    outAction = TUI_CHANNEL_ACTION_NONE
+    IF ch < 0 THEN
+        COLOR origFg, origBg
+        EXIT FUNCTION
+    END IF
+
+    __TUI.widgetCount = __TUI.widgetCount + 1
+    DIM thisId AS LONG: thisId = __TUI.widgetCount
+    DIM w AS LONG: w = 3 ' fixed 3 character cell width matching tracker NOTE column ("01 ", "AM ", "FMm", "MUT", "SLO")
+
+    DIM b AS Bounds2f
+    Bounds2f_Set x, y, x + w - 0.001!, y + 0.999!, b
+    DIM isHovered AS _BYTE
+    IF NOT __TUI_IsInputBlockedByModal THEN
+        isHovered = Bounds2f_ContainsPoint(b, __TUI.mousePos) _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId)
+    END IF
+
+    IF isHovered THEN
+        __TUI.hotId = thisId
+        IF __TUI.mousePressedL THEN
+            __TUI.activeId = thisId
+            __TUI.focusedId = thisId
+        END IF
+    END IF
+
+    IF __TUI.activeId = thisId _ANDALSO __TUI.mouseClickedL _ANDALSO isHovered THEN
+        outAction = TUI_CHANNEL_ACTION_MUTE
+        __TUI.activeId = 0
+        TUI_ConsumeClick
+    ELSEIF isHovered _ANDALSO Input_IsMouseClickInBounds(INPUT_MOUSE_BUTTON_RIGHT, b) THEN
+        outAction = TUI_CHANNEL_ACTION_SOLO
+        Input_ConsumeMouseButtonClick INPUT_MOUSE_BUTTON_RIGHT
+    END IF
+
+    DIM isFocused AS _BYTE: isFocused = (__TUI.focusedId = thisId)
+    IF isFocused _ANDALSO __TUI.hasNavFocus THEN
+        IF __TUI.navSolo THEN
+            outAction = TUI_CHANNEL_ACTION_SOLO
+            __TUI.navSolo = _FALSE
+            Input_ConsumeKeyboardKey
+        ELSEIF __TUI.navConfirm THEN
+            outAction = TUI_CHANNEL_ACTION_MUTE
+            __TUI.navConfirm = _FALSE
+            Input_ConsumeKeyboardKey
+        END IF
+    END IF
+
+    ' Display text formatting (fixed 3 cols aligned over NOTE column)
+    DIM dispText AS STRING
+    DIM trimmedBadge AS STRING
+    IF isSoloed THEN
+        dispText = "SLO"
+    ELSEIF isMuted THEN
+        dispText = "MUT"
+    ELSE
+        trimmedBadge = _TRIM$(badgeText)
+        dispText = LEFT$(trimmedBadge + "   ", 3)
+    END IF
+
+    ' Visual colors (dark pill surface ensures crisp contrast even inside cyan header rows)
+    IF isSoloed THEN
+        COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_STATUS_WARN_FG
+    ELSEIF isMuted THEN
+        COLOR TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
+    ELSEIF isHovered THEN
+        COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG
+    ELSEIF isFocused _ANDALSO __TUI.hasNavFocus THEN
+        COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG
+    ELSE
+        SELECT CASE trimmedBadge
+            CASE "AM"
+                COLOR TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
+            CASE "FMm"
+                COLOR TUI_COLOR_LIGHT_MAGENTA, TUI_THEME_SURFACE_BG
+            CASE "FMd"
+                COLOR TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
+            CASE ELSE
+                COLOR TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+        END SELECT
+    END IF
+
+    _PRINTSTRING (x, y), dispText
+
+    COLOR origFg, origBg
+    TUI_ChannelBadge = (outAction <> TUI_CHANNEL_ACTION_NONE)
+END FUNCTION
+
+''' @brief Renders an interactive song order / row progress bar with label, percentage, and real-time scrub.
+''' @param x Character column.
+''' @param y Character row.
+''' @param w Total bar width in characters including side caps.
+''' @param curVal Current numeric value (supports fractional progress).
+''' @param maxVal Maximum value.
+''' @param label Text prefix label (e.g. "POS:").
+''' @return Target position if clicked, dragged, or nudged; or -1 if no interaction occurred.
+FUNCTION TUI_ProgressBar (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, maxVal AS SINGLE, label AS STRING) AS LONG
+    SHARED __TUI AS __TUI_Context
+
+    DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
+    DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
+
+    __TUI.widgetCount = __TUI.widgetCount + 1
+    DIM thisId AS LONG: thisId = __TUI.widgetCount
+    DIM targetVal AS LONG: targetVal = -1&
+
+    DIM labelLen AS LONG: labelLen = LEN(label)
+    DIM barStart AS LONG
+    IF labelLen > 0 THEN
+        barStart = x + labelLen + 1
+    ELSE
+        barStart = x
+    END IF
+
+    DIM innerW AS LONG: innerW = _MAX(1, w - 2)
+
+    ' Entire progress bar bounding box (label + space + bar + space + percentage)
+    DIM totalW AS LONG
+    IF labelLen > 0 THEN
+        totalW = labelLen + 1 + w + 5
+    ELSE
+        totalW = w + 5
+    END IF
+
+    ' Hit detection
+    DIM b AS Bounds2f
+    Bounds2f_Set x, y, x + totalW - 0.001!, y + 0.999!, b
+    DIM isHovered AS _BYTE
+    IF NOT __TUI_IsInputBlockedByModal THEN
+        isHovered = Bounds2f_ContainsPoint(b, __TUI.mousePos) _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId)
+    END IF
+
+    IF isHovered THEN
+        __TUI.hotId = thisId
+        IF __TUI.mousePressedL _ORELSE TUI_IsMouseClickedInBounds(b) THEN
+            __TUI.activeId = thisId
+            __TUI.focusedId = thisId
+        END IF
+    END IF
+
+    ' Mouse drag / click scrubbing (forgiving: tracks mouse even if pointer drifts outside row/hitbox)
+    IF __TUI.activeId = thisId _ANDALSO (__TUI.mouseDownL _ORELSE __TUI.mouseClickedL) THEN
+        DIM colFrac AS SINGLE
+        colFrac = (CSNG(__TUI.mousePos.x) - CSNG(barStart + 1)) / CSNG(_MAX(1, innerW - 1))
+        colFrac = _CLAMP(colFrac, 0!, 1!)
+        DIM candidateVal AS LONG: candidateVal = CLNG(colFrac * maxVal)
+
+        DIM nowTicks AS _INTEGER64: nowTicks = Time_GetMilliseconds
+        IF __TUI.lastScrubTime < 0 _ORELSE nowTicks - __TUI.lastScrubTime >= CLNG(TUI_SCRUB_COOLOFF_SECS# * TIME_MILLISECONDS_PER_SECOND) _ORELSE __TUI.mouseClickedL THEN
+            __TUI.lastScrubTime = nowTicks
+            targetVal = candidateVal
+        END IF
+        IF __TUI.mouseClickedL THEN
+            __TUI.activeId = 0
+            __TUI.activePart = __TUI_PART_NONE
+            TUI_ConsumeClick
+        END IF
+    END IF
+
+    ' Keyboard & wheel navigation when hovered or focused
+    DIM isFocused AS _BYTE: isFocused = (__TUI.focusedId = thisId)
+    IF ((isFocused _ANDALSO __TUI.hasNavFocus) _ORELSE isHovered) _ANDALSO NOT __TUI_IsInputBlockedByModal _ANDALSO maxVal > 0! THEN
+        DIM pbWheel AS DOUBLE: pbWheel = Input_GetMouseScrollWheelValue
+        IF pbWheel <> 0# THEN
+            DIM pbSteps AS LONG: pbSteps = __TUI_AccumulateWheelSteps(__TUI.wheelAccumProgress, __TUI.wheelAccumProgressId, thisId, pbWheel, 1#)
+            IF pbSteps <> 0 THEN
+                targetVal = _CLAMP(CLNG(curVal) + pbSteps, 0, CLNG(maxVal))
+                IF (pbSteps < 0 _ANDALSO targetVal = 0) _ORELSE (pbSteps > 0 _ANDALSO targetVal = CLNG(maxVal)) THEN
+                    __TUI.wheelAccumProgress = 0#
+                END IF
+            END IF
+            Input_ConsumeMouseScrollWheel
+        END IF
+
+        DIM pbKey AS LONG: pbKey = Input_PeekKeyboardKey
+        SELECT CASE pbKey
+            CASE _KEY_LEFT, 100204&, _KEY_DOWN, 100202&
+                targetVal = _MAX(0, CLNG(curVal) - 1)
+                Input_ConsumeKeyboardKey
+            CASE _KEY_RIGHT, 100206&, _KEY_UP, 100208&
+                targetVal = _MIN(CLNG(maxVal), CLNG(curVal) + 1)
+                Input_ConsumeKeyboardKey
+            CASE _KEY_PAGEUP, 100209&
+                targetVal = _MIN(CLNG(maxVal), CLNG(curVal) + 2)
+                Input_ConsumeKeyboardKey
+            CASE _KEY_PAGEDOWN, 100203&
+                targetVal = _MAX(0, CLNG(curVal) - 2)
+                Input_ConsumeKeyboardKey
+            CASE _KEY_HOME, 100207&
+                targetVal = 0
+                Input_ConsumeKeyboardKey
+            CASE _KEY_END, 100201&
+                targetVal = CLNG(maxVal)
+                Input_ConsumeKeyboardKey
+            CASE 0
+                IF isFocused _ANDALSO __TUI.hasNavFocus THEN
+                    IF Input_NavLeft _ORELSE Input_NavDown THEN
+                        targetVal = _MAX(0, CLNG(curVal) - 1)
+                        Input_ConsumeNav
+                    ELSEIF Input_NavRight _ORELSE Input_NavUp THEN
+                        targetVal = _MIN(CLNG(maxVal), CLNG(curVal) + 1)
+                        Input_ConsumeNav
+                    END IF
+                END IF
+        END SELECT
+    END IF
+
+    ' Rendering
+    DIM normVal AS SINGLE
+    IF maxVal > 0! THEN
+        normVal = _CLAMP(curVal / maxVal, 0!, 1!)
+    ELSE
+        normVal = 0!
+    END IF
+
+    ' Thumb position inside inner track (0 to innerW - 1)
+    DIM thumbIdx AS LONG
+    IF __TUI.activeId = thisId _ANDALSO __TUI.mouseDownL THEN
+        thumbIdx = _CLAMP(INT(__TUI.mousePos.x) - (barStart + 1), 0, innerW - 1)
+    ELSE
+        thumbIdx = _CLAMP(CLNG(normVal * (innerW - 1)), 0, innerW - 1)
+    END IF
+
+    ' 1. Label text (drawn non-destructively on caller's background)
+    DIM hasFocusRing AS _BYTE: hasFocusRing = (isFocused _ANDALSO __TUI.hasNavFocus)
+    DIM mutedFg AS LONG: mutedFg = __TUI_MutedFg(origBg)
+    IF labelLen > 0 THEN
+        IF hasFocusRing THEN
+            COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG
+        ELSEIF isHovered THEN
+            COLOR TUI_THEME_TEXT_BRIGHT_FG, origBg
+        ELSE
+            COLOR origFg, origBg
+        END IF
+        _PRINTSTRING (x, y), label
+        COLOR origFg, origBg
+        _PRINTSTRING (x + labelLen, y), " "
+    END IF
+
+    ' 2. Left vertical edge cap (sunken trough shadow)
+    IF hasFocusRing THEN
+        COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG
+        _PRINTSTRING (barStart, y), __TUI_GLYPH_DOUBLE_VLINE
+    ELSEIF isHovered _ORELSE __TUI.activeId = thisId THEN
+        COLOR TUI_THEME_FILL_HOVER, origBg
+        _PRINTSTRING (barStart, y), __TUI_GLYPH_VLINE
+    ELSE
+        COLOR TUI_THEME_TRACK_FG, origBg
+        _PRINTSTRING (barStart, y), __TUI_GLYPH_VLINE
+    END IF
+
+    ' 3. Filled track portion (columns 0 to thumbIdx - 1)
+    IF thumbIdx > 0 THEN
+        IF isHovered _ORELSE __TUI.activeId = thisId THEN
+            COLOR TUI_THEME_FILL_HOVER, origBg
+        ELSE
+            COLOR TUI_THEME_FILL_REST, origBg
+        END IF
+        _PRINTSTRING (barStart + 1, y), STRING$(thumbIdx, __TUI_GLYPH_SOLID)
+    END IF
+
+    ' 4. Playhead thumb (at thumbIdx)
+    IF maxVal > 0! THEN
+        IF __TUI.activeId = thisId THEN
+            COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_ACTIVE_ACCENT
+        ELSEIF isHovered THEN
+            COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_FILL_HOVER
+        ELSE
+            COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_FILL_REST
+        END IF
+        _PRINTSTRING (barStart + 1 + thumbIdx, y), __TUI_GLYPH_STOP
+    ELSE
+        COLOR mutedFg, origBg
+        _PRINTSTRING (barStart + 1 + thumbIdx, y), __TUI_GLYPH_LIGHT_SHADE
+    END IF
+
+    ' 5. Unfilled track portion (columns thumbIdx + 1 to innerW - 1)
+    DIM remChars AS LONG: remChars = (innerW - 1) - thumbIdx
+    IF remChars > 0 THEN
+        COLOR mutedFg, origBg
+        _PRINTSTRING (barStart + 1 + thumbIdx + 1, y), STRING$(remChars, __TUI_GLYPH_LIGHT_SHADE)
+    END IF
+
+    ' 6. Right vertical edge cap (sunken trough highlight)
+    IF hasFocusRing THEN
+        COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG
+        _PRINTSTRING (barStart + w - 1, y), __TUI_GLYPH_DOUBLE_VLINE
+    ELSEIF isHovered _ORELSE __TUI.activeId = thisId THEN
+        COLOR TUI_THEME_FILL_HOVER, origBg
+        _PRINTSTRING (barStart + w - 1, y), __TUI_GLYPH_VLINE
+    ELSE
+        COLOR TUI_THEME_TRACK_FG, origBg
+        _PRINTSTRING (barStart + w - 1, y), __TUI_GLYPH_VLINE
+    END IF
+
+    ' 7. Progress percentage text (drawn non-destructively on caller's background)
+    COLOR origFg, origBg
+    _PRINTSTRING (barStart + w, y), " "
+    DIM pctStr AS STRING
+    IF maxVal > 0! THEN
+        DIM pctVal AS LONG: pctVal = _CLAMP(CLNG(normVal * 100!), 0, 100)
+        pctStr = RIGHT$("  " + _TOSTR$(pctVal), 3) + "%"
+        IF isHovered THEN
+            COLOR TUI_THEME_TEXT_BRIGHT_FG, origBg
+        ELSE
+            COLOR origFg, origBg
+        END IF
+    ELSE
+        pctStr = " ---%"
+        COLOR mutedFg, origBg
+    END IF
+    _PRINTSTRING (barStart + w + 1, y), pctStr
+
+    COLOR origFg, origBg
+    TUI_ProgressBar = targetVal
+END FUNCTION
+
+''' @brief Renders an interactive master volume slider with steppers and sunken trough.
+''' @param x Character column.
+''' @param y Character row.
+''' @param w Width of slider capsule in characters (steppers, caps, and track).
+''' @param curVal Current single-precision value.
+''' @param minVal Minimum allowed value.
+''' @param maxVal Maximum allowed value.
+''' @param label Text prefix label (e.g. "VOL").
+''' @return Updated value if changed, or curVal if unchanged.
+FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, minVal AS SINGLE, maxVal AS SINGLE, label AS STRING) AS SINGLE
+    SHARED __TUI AS __TUI_Context
+
+    DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
+    DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
+
+    __TUI.widgetCount = __TUI.widgetCount + 1
+    DIM thisId AS LONG: thisId = __TUI.widgetCount
+    DIM updatedVal AS SINGLE: updatedVal = curVal
+
+    DIM labelLen AS LONG: labelLen = LEN(label)
+    DIM barStart AS LONG: barStart = x + labelLen + 1
+    DIM innerW AS LONG: innerW = _MAX(1, w - 4)
+    DIM xTrack AS LONG: xTrack = barStart + 2
+    DIM xStepL AS LONG: xStepL = barStart
+    DIM xStepR AS LONG: xStepR = barStart + w - 1
+
+    ' Entire slider bounding box (label + space + capsule + space + percentage)
+    DIM totalW AS LONG: totalW = labelLen + 1 + w + 5
+    DIM b AS Bounds2f
+    Bounds2f_Set x, y, x + totalW - 0.001!, y + 0.999!, b
+    DIM isHovered AS _BYTE
+    IF NOT __TUI_IsInputBlockedByModal THEN
+        isHovered = Bounds2f_ContainsPoint(b, __TUI.mousePos) _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId)
+    END IF
+
+    IF isHovered THEN
+        __TUI.hotId = thisId
+        IF __TUI.mousePressedL _ORELSE TUI_IsMouseClickedInBounds(b) THEN
+            __TUI.activeId = thisId
+            __TUI.focusedId = thisId
+            DIM pressX AS LONG: pressX = INT(__TUI.mousePos.x)
+            IF pressX = xStepL THEN
+                __TUI.activePart = __TUI_PART_STEP_DEC ' Left stepper
+            ELSEIF pressX = xStepR THEN
+                __TUI.activePart = __TUI_PART_STEP_INC ' Right stepper
+            ELSE
+                __TUI.activePart = __TUI_PART_TRACK ' Track / thumb drag
+            END IF
+        END IF
+    END IF
+
+    DIM stepSize AS SINGLE: stepSize = (maxVal - minVal) * 0.05!
+
+    ' Hit testing & dragging for steppers vs track
+    IF __TUI.activeId = thisId THEN
+        DIM mX AS LONG: mX = INT(__TUI.mousePos.x)
+        DIM mY AS LONG: mY = INT(__TUI.mousePos.y)
+
+        IF __TUI.activePart = 1 _ORELSE (__TUI.activePart = 0 _ANDALSO mX = xStepL) THEN
+            IF __TUI.mouseClickedL _ANDALSO mY = y _ANDALSO mX = xStepL THEN
+                updatedVal = _CLAMP(curVal - stepSize, minVal, maxVal)
+                __TUI.activeId = 0
+                __TUI.activePart = 0
+                TUI_ConsumeClick
+            END IF
+        ELSEIF __TUI.activePart = 2 _ORELSE (__TUI.activePart = 0 _ANDALSO mX = xStepR) THEN
+            IF __TUI.mouseClickedL _ANDALSO mY = y _ANDALSO mX = xStepR THEN
+                updatedVal = _CLAMP(curVal + stepSize, minVal, maxVal)
+                __TUI.activeId = 0
+                __TUI.activePart = 0
+                TUI_ConsumeClick
+            END IF
+        ELSE
+            ' Track / thumb dragging (forgiving: tracks mouse even if pointer drifts outside row/hitbox)
+            IF __TUI.mouseDownL _ORELSE __TUI.mouseClickedL THEN
+                DIM ratio AS SINGLE
+                ratio = (CSNG(__TUI.mousePos.x) - CSNG(xTrack)) / CSNG(_MAX(1, innerW - 1))
+                ratio = _CLAMP(ratio, 0!, 1!)
+                updatedVal = minVal + ratio * (maxVal - minVal)
+                IF __TUI.mouseClickedL THEN
+                    __TUI.activeId = 0
+                    __TUI.activePart = 0
+                    TUI_ConsumeClick
+                END IF
+            END IF
+        END IF
+    END IF
+
+    ' Keyboard & mouse wheel navigation (Left/Right arrow nudge, Home/End, PageUp/PageDown, Wheel)
+    DIM isFocused AS _BYTE: isFocused = (__TUI.focusedId = thisId)
+    IF ((isFocused _ANDALSO __TUI.hasNavFocus) _ORELSE isHovered) _ANDALSO NOT __TUI_IsInputBlockedByModal THEN
+        DIM slWheel AS DOUBLE: slWheel = Input_GetMouseScrollWheelValue
+        IF slWheel <> 0# THEN
+            updatedVal = _CLAMP(CDBL(curVal) + slWheel * CDBL(stepSize), CDBL(minVal), CDBL(maxVal))
+            Input_ConsumeMouseScrollWheel
+        END IF
+
+        DIM slKey AS LONG: slKey = Input_PeekKeyboardKey
+        SELECT CASE slKey
+            CASE _KEY_LEFT, 100204&, _KEY_DOWN, 100202&, INPUT_KEY_MINUS, INPUT_KEY_UNDERSCORE
+                updatedVal = _CLAMP(curVal - stepSize, minVal, maxVal)
+                Input_ConsumeKeyboardKey
+            CASE _KEY_RIGHT, 100206&, _KEY_UP, 100208&, INPUT_KEY_PLUS, INPUT_KEY_EQUAL
+                updatedVal = _CLAMP(curVal + stepSize, minVal, maxVal)
+                Input_ConsumeKeyboardKey
+            CASE _KEY_PAGEUP, 100209&
+                updatedVal = _CLAMP(curVal + stepSize * 2!, minVal, maxVal)
+                Input_ConsumeKeyboardKey
+            CASE _KEY_PAGEDOWN, 100203&
+                updatedVal = _CLAMP(curVal - stepSize * 2!, minVal, maxVal)
+                Input_ConsumeKeyboardKey
+            CASE _KEY_HOME, 100207&
+                updatedVal = minVal
+                Input_ConsumeKeyboardKey
+            CASE _KEY_END, 100201&
+                updatedVal = maxVal
+                Input_ConsumeKeyboardKey
+            CASE 0
+                IF isFocused _ANDALSO __TUI.hasNavFocus THEN
+                    IF Input_NavLeft _ORELSE Input_NavDown THEN
+                        updatedVal = _CLAMP(curVal - stepSize, minVal, maxVal)
+                        Input_ConsumeNav
+                    ELSEIF Input_NavRight _ORELSE Input_NavUp THEN
+                        updatedVal = _CLAMP(curVal + stepSize, minVal, maxVal)
+                        Input_ConsumeNav
+                    END IF
+                END IF
+        END SELECT
+    END IF
+
+    ' Rendering
+    DIM range AS SINGLE: range = _MAX(0.0001!, maxVal - minVal)
+    DIM normVal AS SINGLE: normVal = _CLAMP((updatedVal - minVal) / range, 0!, 1!)
+
+    ' Thumb index inside the inner track (0 to innerW - 1)
+    DIM thumbIdx AS LONG
+    thumbIdx = _CLAMP(CLNG(normVal * (innerW - 1)), 0, innerW - 1)
+
+    ' 1. Label text (drawn non-destructively on caller's background)
+    DIM hasFocusRing AS _BYTE: hasFocusRing = (isFocused _ANDALSO __TUI.hasNavFocus)
+    DIM mutedFg AS LONG: mutedFg = __TUI_MutedFg(origBg)
+    IF labelLen > 0 THEN
+        IF hasFocusRing THEN
+            COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG
+        ELSEIF isHovered THEN
+            COLOR TUI_THEME_TEXT_BRIGHT_FG, origBg
+        ELSE
+            COLOR origFg, origBg
+        END IF
+        _PRINTSTRING (x, y), label
+        COLOR origFg, origBg
+        _PRINTSTRING (x + labelLen, y), " "
+    END IF
+
+    ' 2. Left Stepper (__TUI_GLYPH_LEFT_ARROW)
+    DIM isStepLHover AS _BYTE
+    isStepLHover = isHovered _ANDALSO (INT(__TUI.mousePos.x) = xStepL) _ANDALSO (INT(__TUI.mousePos.y) = y)
+    IF isStepLHover _ANDALSO (__TUI.mouseDownL _ORELSE (__TUI.activeId = thisId _ANDALSO __TUI.activePart = 1)) THEN
+        COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_ACTIVE_ACCENT
+    ELSEIF isStepLHover THEN
+        COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG
+    ELSE
+        COLOR TUI_THEME_TRACK_FG, origBg
+    END IF
+    _PRINTSTRING (xStepL, y), __TUI_GLYPH_LEFT_ARROW
+
+    ' 3. Left Cap (__TUI_GLYPH_VLINE / __TUI_GLYPH_DOUBLE_VLINE) directly adjacent to left stepper
+    IF hasFocusRing THEN
+        COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG
+        _PRINTSTRING (xStepL + 1, y), __TUI_GLYPH_DOUBLE_VLINE
+    ELSEIF isHovered _ORELSE (__TUI.activeId = thisId _ANDALSO (__TUI.activePart = 3 _ORELSE __TUI.activePart = 0)) THEN
+        COLOR TUI_THEME_FILL_HOVER, origBg
+        _PRINTSTRING (xStepL + 1, y), __TUI_GLYPH_VLINE
+    ELSE
+        COLOR TUI_THEME_TRACK_FG, origBg
+        _PRINTSTRING (xStepL + 1, y), __TUI_GLYPH_VLINE
+    END IF
+
+    ' 4. Filled track portion (columns 0 to thumbIdx - 1)
+    IF thumbIdx > 0 THEN
+        IF isHovered _ORELSE (__TUI.activeId = thisId _ANDALSO (__TUI.activePart = 3 _ORELSE __TUI.activePart = 0)) THEN
+            COLOR TUI_THEME_FILL_HOVER, origBg
+        ELSE
+            COLOR TUI_THEME_FILL_REST, origBg
+        END IF
+        _PRINTSTRING (xTrack, y), STRING$(thumbIdx, __TUI_GLYPH_SOLID)
+    END IF
+
+    ' 5. Thumb using __TUI_GLYPH_LEFTRIGHT_ARROW with inverted color of solid progress character
+    IF __TUI.activeId = thisId _ANDALSO __TUI.mouseDownL _ANDALSO (__TUI.activePart = 3 _ORELSE __TUI.activePart = 0) THEN
+        COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_ACTIVE_ACCENT
+    ELSEIF isHovered THEN
+        COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_FILL_HOVER
+    ELSE
+        COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_FILL_REST
+    END IF
+    _PRINTSTRING (xTrack + thumbIdx, y), __TUI_GLYPH_LEFTRIGHT_ARROW
+
+    ' 6. Unfilled track portion (columns thumbIdx + 1 to innerW - 1)
+    DIM remChars AS LONG: remChars = (innerW - 1) - thumbIdx
+    IF remChars > 0 THEN
+        COLOR mutedFg, origBg
+        _PRINTSTRING (xTrack + thumbIdx + 1, y), STRING$(remChars, __TUI_GLYPH_LIGHT_SHADE)
+    END IF
+
+    ' 7. Right Cap (__TUI_GLYPH_VLINE / __TUI_GLYPH_DOUBLE_VLINE) directly adjacent to right stepper
+    IF hasFocusRing THEN
+        COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG
+        _PRINTSTRING (xStepR - 1, y), __TUI_GLYPH_DOUBLE_VLINE
+    ELSEIF isHovered _ORELSE (__TUI.activeId = thisId _ANDALSO (__TUI.activePart = 3 _ORELSE __TUI.activePart = 0)) THEN
+        COLOR TUI_THEME_FILL_HOVER, origBg
+        _PRINTSTRING (xStepR - 1, y), __TUI_GLYPH_VLINE
+    ELSE
+        COLOR TUI_THEME_TRACK_FG, origBg
+        _PRINTSTRING (xStepR - 1, y), __TUI_GLYPH_VLINE
+    END IF
+
+    ' 8. Right Stepper (__TUI_GLYPH_RIGHT_ARROW) directly adjacent to right cap
+    DIM isStepRHover AS _BYTE
+    isStepRHover = isHovered _ANDALSO (INT(__TUI.mousePos.x) = xStepR) _ANDALSO (INT(__TUI.mousePos.y) = y)
+    IF isStepRHover _ANDALSO (__TUI.mouseDownL _ORELSE (__TUI.activeId = thisId _ANDALSO __TUI.activePart = 2)) THEN
+        COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_ACTIVE_ACCENT
+    ELSEIF isStepRHover THEN
+        COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG
+    ELSE
+        COLOR TUI_THEME_TRACK_FG, origBg
+    END IF
+    _PRINTSTRING (xStepR, y), __TUI_GLYPH_RIGHT_ARROW
+
+    ' 9. Percentage readout (columns barStart + w + 1 to barStart + w + 4)
+    COLOR origFg, origBg
+    _PRINTSTRING (barStart + w, y), " "
+    DIM pctVal AS LONG: pctVal = CLNG(normVal * 100!)
+    DIM pctStr AS STRING: pctStr = RIGHT$("  " + _TOSTR$(pctVal), 3) + "%"
+    IF isHovered THEN
+        COLOR TUI_THEME_TEXT_BRIGHT_FG, origBg
+    ELSE
+        COLOR origFg, origBg
+    END IF
+    _PRINTSTRING (barStart + w + 1, y), pctStr
+
+    COLOR origFg, origBg
+    TUI_Slider = updatedVal
+END FUNCTION
+
+''' @brief Renders a bordered panel container with optional title, border style, and opacity.
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param w Total panel width in characters.
+''' @param h Total panel height in characters.
+''' @param title Optional title string embedded in top border.
+''' @param isDoubleBorder _TRUE for double-line border, _FALSE for single-line.
+''' @param isOpaque _TRUE to fill interior with background spaces, _FALSE for transparent.
+SUB TUI_PanelEx (x AS LONG, y AS LONG, w AS LONG, h AS LONG, title AS STRING, isDoubleBorder AS _BYTE, isOpaque AS _BYTE)
+    DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
+    DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
+
+    IF w < 2 _ORELSE h < 2 THEN
+        COLOR origFg, origBg
+        EXIT SUB
+    END IF
+
+    DIM innerW AS LONG: innerW = w - 2
+    DIM innerH AS LONG: innerH = h - 2
+
+    DIM panelBg AS LONG
+    IF isOpaque THEN
+        panelBg = TUI_THEME_SURFACE_BG
+    ELSE
+        panelBg = origBg
+    END IF
+
+    DIM chTL AS LONG, chTR AS LONG, chBL AS LONG, chBR AS LONG, chH AS LONG, chV AS LONG
+    IF isDoubleBorder THEN
+        chTL = 201: chTR = 187: chBL = 200: chBR = 188: chH = 205: chV = 186
+    ELSE
+        chTL = 218: chTR = 191: chBL = 192: chBR = 217: chH = 196: chV = 179
+    END IF
+
+    DIM topBar AS STRING
+    IF LEN(title) > 0 _ANDALSO innerW > LEN(title) + 2 THEN
+        DIM tStr AS STRING: tStr = " " + title + " "
+        DIM rLen AS LONG: rLen = innerW - 1 - LEN(tStr)
+        topBar = CHR$(chH) + tStr + STRING$(rLen, chH)
+    ELSE
+        topBar = STRING$(innerW, chH)
+    END IF
+
+    DIM botBar AS STRING: botBar = STRING$(innerW, chH)
+    DIM vChar AS STRING: vChar = CHR$(chV)
+    DIM fillStr AS STRING
+    IF isOpaque THEN fillStr = SPACE$(innerW)
+
+    ' Top border
+    COLOR TUI_THEME_BORDER_HI, panelBg
+    _PRINTSTRING (x, y), CHR$(chTL) + topBar
+    COLOR TUI_THEME_BORDER_LO, panelBg
+    _PRINTSTRING (x + w - 1, y), CHR$(chTR)
+
+    ' Side borders and interior
+    DIM row AS LONG
+    FOR row = 1 TO innerH
+        IF isOpaque THEN
+            COLOR TUI_THEME_BORDER_HI, panelBg
+            _PRINTSTRING (x, y + row), vChar + fillStr
+        ELSE
+            COLOR TUI_THEME_BORDER_HI, panelBg
+            _PRINTSTRING (x, y + row), vChar
+        END IF
+        COLOR TUI_THEME_BORDER_LO, panelBg
+        _PRINTSTRING (x + w - 1, y + row), vChar
+    NEXT row
+
+    ' Bottom border
+    COLOR TUI_THEME_BORDER_HI, panelBg
+    _PRINTSTRING (x, y + h - 1), CHR$(chBL)
+    COLOR TUI_THEME_BORDER_LO, panelBg
+    _PRINTSTRING (x + 1, y + h - 1), botBar + CHR$(chBR)
+
+    COLOR origFg, origBg
+END SUB
+
+''' @brief Renders a bordered panel container with optional title and border style (opaque by default).
+''' @param x Character column of top-left corner.
+''' @param y Character row of top-left corner.
+''' @param w Total panel width in characters.
+''' @param h Total panel height in characters.
+''' @param title Optional title string embedded in top border.
+''' @param isDoubleBorder _TRUE for double-line border, _FALSE for single-line.
+SUB TUI_Panel (x AS LONG, y AS LONG, w AS LONG, h AS LONG, title AS STRING, isDoubleBorder AS _BYTE)
+    TUI_PanelEx x, y, w, h, title, isDoubleBorder, _TRUE
+END SUB
+
+''' @brief Renders a vertical 1-column VU meter with peak indicator dot.
+''' @param x Character column.
+''' @param y Character row of top of meter.
+''' @param h Total height in characters.
+''' @param level Normalized volume level (0.0 to 1.0).
+''' @param peak Normalized peak level (0.0 to 1.0).
+''' @param isMuted _TRUE if channel is muted (renders in gray).
+SUB TUI_VUMeter (x AS LONG, y AS LONG, h AS LONG, level AS SINGLE, peak AS SINGLE, isMuted AS _BYTE)
+    DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
+    DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
+
+    IF h < 1 THEN
+        COLOR origFg, origBg
+        EXIT SUB
+    END IF
+
+    DIM nLevel AS SINGLE: nLevel = _CLAMP(level, 0!, 1!)
+    DIM nPeak AS SINGLE: nPeak = _CLAMP(peak, 0!, 1!)
+
+    DIM filledRows AS LONG: filledRows = _CLAMP(CLNG(nLevel * h), 0, h)
+    DIM peakRow AS LONG: peakRow = _CLAMP(CLNG(nPeak * (h - 1)), 0, h - 1)
+
+    DIM r AS LONG
+    FOR r = 0 TO h - 1
+        DIM rowFromBot AS LONG: rowFromBot = h - 1 - r
+        DIM drawY AS LONG: drawY = y + r
+
+        ' Color graduation: lower 60% green, middle 25% yellow, top 15% red
+        DIM fgCol AS LONG
+        IF isMuted THEN
+            fgCol = TUI_THEME_MUTED_FG
+        ELSEIF r < CLNG(h * 0.15!) THEN
+            fgCol = TUI_THEME_STATUS_ERR_FG
+        ELSEIF r < CLNG(h * 0.40!) THEN
+            fgCol = TUI_THEME_STATUS_WARN_FG
+        ELSE
+            fgCol = TUI_THEME_STATUS_OK_FG
+        END IF
+
+        COLOR fgCol, TUI_THEME_SURFACE_BG
+
+        IF rowFromBot < filledRows THEN
+            _PRINTSTRING (x, drawY), __TUI_GLYPH_SOLID ' solid block
+        ELSEIF rowFromBot = peakRow _ANDALSO nPeak > 0.05! THEN
+            _PRINTSTRING (x, drawY), __TUI_GLYPH_PEAK_DOT ' top half block peak dot
+        ELSE
+            COLOR TUI_THEME_MUTED_FG, TUI_THEME_SURFACE_BG
+            _PRINTSTRING (x, drawY), __TUI_GLYPH_INACTIVE_DOT ' inactive dot
+        END IF
+    NEXT r
+
+    COLOR origFg, origBg
+END SUB
+
+''' @brief Maps a 4-neighbor staircase connection bitmask (1=Left, 2=Right, 4=Up, 8=Down) to its CP437 box-drawing code.
+''' @param mask Connection bitmask (0..15).
+''' @return CP437 character code (0 if mask is 0 or out of range).
+FUNCTION TUI_WaveformGlyph (mask AS LONG) AS _UNSIGNED _BYTE
+    STATIC lut(0 TO 15) AS _UNSIGNED _BYTE
+    STATIC lutReady AS _BYTE
+
+    IF NOT lutReady THEN
+        lut(0) = 0
+        lut(1) = 196: lut(2) = 196: lut(3) = 196 ' Horizontal
+        lut(4) = 179: lut(8) = 179: lut(12) = 179 ' Vertical
+        lut(5) = 217 ' Up + Left
+        lut(6) = 192 ' Up + Right
+        lut(7) = 193 ' Up + Left + Right
+        lut(9) = 191 ' Down + Left
+        lut(10) = 218 ' Down + Right
+        lut(11) = 194 ' Down + Left + Right
+        lut(13) = 180 ' Up + Down + Left
+        lut(14) = 195 ' Up + Down + Right
+        lut(15) = 197 ' All directions
+        lutReady = _TRUE
+    END IF
+
+    IF mask >= 0 _ANDALSO mask <= 15 THEN
+        TUI_WaveformGlyph = lut(mask)
+    END IF
+END FUNCTION
+
+''' @brief Renders a standalone vertical scrollbar with proportional thumb, forgiving drag, and optional client area hit testing for mouse wheel and keyboard navigation.
+''' @param x Character column.
+''' @param y Character row of top stepper.
+''' @param h Total height in characters (minimum 3: up arrow, track, down arrow).
+''' @param offset Current 1-based scroll offset (1..totalSize - pageSize + 1).
+''' @param pageSize Visible lines in viewport.
+''' @param totalSize Total lines in content.
+''' @param clientX Character column of content/client area (or x for scrollbar alone).
+''' @param clientW Character width of content/client area (or 1 for scrollbar alone).
+''' @return Updated 1-based scroll offset.
+FUNCTION TUI_ScrollBarVEx (x AS LONG, y AS LONG, h AS LONG, offset AS LONG, pageSize AS LONG, totalSize AS LONG, clientX AS LONG, clientW AS LONG) AS LONG
+    SHARED __TUI AS __TUI_Context
+
+    DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
+    DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
+
+    __TUI.widgetCount = __TUI.widgetCount + 1
+    DIM thisId AS LONG: thisId = __TUI.widgetCount
+
+    IF h < 3 THEN
+        COLOR origFg, origBg
+        TUI_ScrollBarVEx = offset
+        EXIT FUNCTION
+    END IF
+
+    DIM maxOffset AS LONG: maxOffset = _MAX(1, totalSize - pageSize + 1)
+    DIM curOffset AS LONG: curOffset = _CLAMP(offset, 1, maxOffset)
+    DIM pageStep AS LONG: pageStep = _MAX(1, pageSize - 1)
+    DIM trackLen AS LONG: trackLen = _MAX(1, h - 2)
+
+    DIM isDisabled AS _BYTE: isDisabled = (totalSize <= pageSize)
+    DIM thumbLen AS LONG
+    DIM travelLen AS LONG
+    DIM thumbStart AS LONG
+
+    IF NOT isDisabled THEN
+        thumbLen = _CLAMP(CLNG((CSNG(pageSize) / CSNG(_MAX(1, totalSize))) * CSNG(trackLen)), 1, trackLen - 1)
+        travelLen = trackLen - thumbLen
+        IF maxOffset > 1 _ANDALSO travelLen > 0 THEN
+            thumbStart = _CLAMP(CLNG(((curOffset - 1) / CSNG(maxOffset - 1)) * travelLen), 0, travelLen)
+        ELSE
+            thumbStart = 0
+        END IF
+    ELSE
+        thumbLen = trackLen
+        travelLen = 0
+        thumbStart = 0
+    END IF
+
+    DIM barB AS Bounds2f
+    Bounds2f_Set x, y, x + 0.999!, y + h - 0.001!, barB
+    DIM cX AS LONG: cX = _IIF(clientX > 0, clientX, x)
+    DIM cW AS LONG: cW = _IIF(clientW > 0, clientW, 1)
+    DIM clientB AS Bounds2f
+    Bounds2f_Set cX, y, cX + cW - 0.001!, y + h - 0.001!, clientB
+
+    DIM canInteract AS _BYTE
+    canInteract = (NOT __TUI_IsInputBlockedByModal) _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId)
+    DIM isBarFocusedV AS _BYTE: isBarFocusedV = (__TUI.focusedId = thisId _ANDALSO __TUI.hasNavFocus)
+    DIM isBarHovered AS _BYTE: isBarHovered = canInteract _ANDALSO Bounds2f_ContainsPoint(barB, __TUI.mousePos)
+    DIM isClientHovered AS _BYTE: isClientHovered = canInteract _ANDALSO (Bounds2f_ContainsPoint(clientB, __TUI.mousePos) _ORELSE isBarFocusedV)
+
+    IF isBarHovered THEN __TUI.hotId = thisId
+
+    IF NOT isDisabled THEN
+        IF isClientHovered THEN
+            ' Plain mouse wheel scrolls vertically (Shift+Wheel is reserved for paired horizontal scrollbar)
+            DIM wheel AS DOUBLE: wheel = Input_GetMouseScrollWheelValue
+            IF wheel <> 0# _ANDALSO NOT Input_IsShiftDown THEN
+                DIM sbVSteps AS LONG: sbVSteps = __TUI_AccumulateWheelSteps(__TUI.wheelAccumV, __TUI.wheelAccumVId, thisId, wheel, 3#)
+                IF sbVSteps <> 0 THEN
+                    curOffset = _CLAMP(curOffset + sbVSteps, 1, maxOffset)
+                    IF (sbVSteps < 0 _ANDALSO curOffset = 1) _ORELSE (sbVSteps > 0 _ANDALSO curOffset = maxOffset) THEN
+                        __TUI.wheelAccumV = 0#
+                    END IF
+                END IF
+                Input_ConsumeMouseScrollWheel
+            END IF
+
+            DIM sbKey AS LONG: sbKey = Input_PeekKeyboardKey
+            SELECT CASE sbKey
+                CASE _KEY_UP, 100208&
+                    curOffset = _CLAMP(curOffset - 1, 1, maxOffset)
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_DOWN, 100202&
+                    curOffset = _CLAMP(curOffset + 1, 1, maxOffset)
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_PAGEUP, 100209&
+                    curOffset = _CLAMP(curOffset - pageStep, 1, maxOffset)
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_PAGEDOWN, 100203&
+                    curOffset = _CLAMP(curOffset + pageStep, 1, maxOffset)
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_HOME, 100207&
+                    curOffset = 1
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_END, 100201&
+                    curOffset = maxOffset
+                    Input_ConsumeKeyboardKey
+                CASE 0
+                    IF isBarFocusedV THEN
+                        IF Input_NavUp THEN
+                            curOffset = _CLAMP(curOffset - 1, 1, maxOffset)
+                            Input_ConsumeNav
+                        ELSEIF Input_NavDown THEN
+                            curOffset = _CLAMP(curOffset + 1, 1, maxOffset)
+                            Input_ConsumeNav
+                        END IF
+                    END IF
+            END SELECT
+        END IF
+
+        IF isBarHovered _ANDALSO __TUI.mousePressedL THEN
+            __TUI.focusedId = thisId
+            __TUI.activeId = thisId
+            DIM pY AS LONG: pY = INT(__TUI.mousePos.y)
+            IF pY = y THEN
+                __TUI.activePart = __TUI_PART_STEP_DEC
+                curOffset = _CLAMP(curOffset - 1, 1, maxOffset)
+            ELSEIF pY = y + h - 1 THEN
+                __TUI.activePart = __TUI_PART_STEP_INC
+                curOffset = _CLAMP(curOffset + 1, 1, maxOffset)
+            ELSE
+                DIM clickRelY AS LONG: clickRelY = pY - (y + 1)
+                IF clickRelY < thumbStart THEN
+                    __TUI.activePart = __TUI_PART_PAGE_DEC
+                    curOffset = _CLAMP(curOffset - pageStep, 1, maxOffset)
+                ELSEIF clickRelY >= thumbStart + thumbLen THEN
+                    __TUI.activePart = __TUI_PART_PAGE_INC
+                    curOffset = _CLAMP(curOffset + pageStep, 1, maxOffset)
+                ELSE
+                    __TUI.activePart = __TUI_PART_THUMB_V
+                    __TUI.thumbDragOffset = clickRelY - thumbStart
+                    __TUI.thumbDragStartPos = pY
+                    __TUI.thumbDragStartOffset = curOffset
+                END IF
+            END IF
+        END IF
+
+        ' Forgiving active thumb dragging (and single-step release cleanup for arrows/page clicks)
+        IF __TUI.activeId = thisId THEN
+            IF __TUI.activePart = __TUI_PART_THUMB_V _ANDALSO (__TUI.mouseDownL _ORELSE __TUI.mouseClickedL) THEN
+                IF travelLen > 0 THEN
+                    DIM mY AS LONG: mY = INT(__TUI.mousePos.y)
+                    IF mY = __TUI.thumbDragStartPos THEN
+                        curOffset = __TUI.thumbDragStartOffset
+                    ELSE
+                        DIM mRelY AS LONG: mRelY = mY - (y + 1)
+                        DIM dragRatio AS DOUBLE
+                        dragRatio = CDBL(mRelY - __TUI.thumbDragOffset) / CDBL(travelLen)
+                        dragRatio = _CLAMP(dragRatio, 0#, 1#)
+                        curOffset = 1 + CLNG(dragRatio * CDBL(maxOffset - 1))
+                        curOffset = _CLAMP(curOffset, 1, maxOffset)
+                    END IF
+                END IF
+            END IF
+            IF __TUI.mouseClickedL THEN
+                __TUI.activeId = 0
+                __TUI.activePart = __TUI_PART_NONE
+                TUI_ConsumeClick
+            END IF
+        END IF
+    END IF
+
+    ' Rendering
+    DIM mutedFgV AS LONG: mutedFgV = __TUI_MutedFg(origBg)
+    DIM isUpHover AS _BYTE: isUpHover = (NOT isDisabled _ANDALSO isBarHovered _ANDALSO INT(__TUI.mousePos.y) = y)
+    DIM isDownHover AS _BYTE: isDownHover = (NOT isDisabled _ANDALSO isBarHovered _ANDALSO INT(__TUI.mousePos.y) = y + h - 1)
+
+    ' Up Arrow
+    IF (isUpHover _ANDALSO __TUI.mouseDownL) _ORELSE (__TUI.activeId = thisId _ANDALSO __TUI.activePart = __TUI_PART_STEP_DEC _ANDALSO __TUI.mouseDownL) THEN
+        COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_ACTIVE_ACCENT
+    ELSEIF isUpHover THEN
+        COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG
+    ELSEIF isDisabled THEN
+        COLOR mutedFgV, origBg
+    ELSEIF isBarFocusedV THEN
+        COLOR TUI_THEME_FILL_HOVER, origBg
+    ELSE
+        COLOR TUI_THEME_TRACK_FG, origBg
+    END IF
+    _PRINTSTRING (x, y), __TUI_GLYPH_UP_ARROW
+
+    ' Track & Thumb
+    DIM isThumbHovered AS _BYTE
+    IF NOT isDisabled _ANDALSO isBarHovered THEN
+        DIM hoverRelY AS LONG: hoverRelY = INT(__TUI.mousePos.y) - (y + 1)
+        isThumbHovered = (hoverRelY >= thumbStart _ANDALSO hoverRelY < thumbStart + thumbLen)
+    END IF
+
+    DIM t AS LONG
+    FOR t = 0 TO trackLen - 1
+        DIM drawY AS LONG: drawY = y + 1 + t
+        IF NOT isDisabled _ANDALSO t >= thumbStart _ANDALSO t < thumbStart + thumbLen THEN
+            IF __TUI.activeId = thisId _ANDALSO __TUI.activePart = __TUI_PART_THUMB_V _ANDALSO __TUI.mouseDownL THEN
+                COLOR TUI_THEME_ACTIVE_ACCENT, origBg
+            ELSEIF isThumbHovered THEN
+                COLOR TUI_THEME_FILL_HOVER, origBg
+            ELSE
+                COLOR TUI_THEME_FILL_REST, origBg
+            END IF
+            _PRINTSTRING (x, drawY), __TUI_GLYPH_SOLID
+        ELSE
+            IF isDisabled THEN
+                COLOR mutedFgV, origBg
+            ELSE
+                COLOR TUI_THEME_TRACK_FG, origBg
+            END IF
+            _PRINTSTRING (x, drawY), __TUI_GLYPH_VLINE
+        END IF
+    NEXT t
+
+    ' Down Arrow
+    IF (isDownHover _ANDALSO __TUI.mouseDownL) _ORELSE (__TUI.activeId = thisId _ANDALSO __TUI.activePart = __TUI_PART_STEP_INC _ANDALSO __TUI.mouseDownL) THEN
+        COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_ACTIVE_ACCENT
+    ELSEIF isDownHover THEN
+        COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG
+    ELSEIF isDisabled THEN
+        COLOR mutedFgV, origBg
+    ELSEIF isBarFocusedV THEN
+        COLOR TUI_THEME_FILL_HOVER, origBg
+    ELSE
+        COLOR TUI_THEME_TRACK_FG, origBg
+    END IF
+    _PRINTSTRING (x, y + h - 1), __TUI_GLYPH_DOWN_ARROW
+
+    COLOR origFg, origBg
+    TUI_ScrollBarVEx = curOffset
+END FUNCTION
+
+''' @brief Renders a standalone vertical scrollbar with proportional thumb and forgiving drag.
+''' @param x Character column.
+''' @param y Character row of top stepper.
+''' @param h Total height in characters (minimum 3: up arrow, track, down arrow).
+''' @param offset Current 1-based scroll offset (1..totalSize - pageSize + 1).
+''' @param pageSize Visible lines in viewport.
+''' @param totalSize Total lines in content.
+''' @return Updated 1-based scroll offset.
+FUNCTION TUI_ScrollBarV (x AS LONG, y AS LONG, h AS LONG, offset AS LONG, pageSize AS LONG, totalSize AS LONG) AS LONG
+    TUI_ScrollBarV = TUI_ScrollBarVEx(x, y, h, offset, pageSize, totalSize, x, 1)
+END FUNCTION
+
+''' @brief Renders a standalone horizontal scrollbar with proportional thumb, forgiving drag, and optional client area hit testing for mouse wheel and keyboard navigation.
+''' @param x Character column of left stepper.
+''' @param y Character row.
+''' @param w Total width in characters (minimum 3: left arrow, track, right arrow).
+''' @param offset Current 1-based scroll offset (1..totalSize - pageSize + 1).
+''' @param pageSize Visible columns in viewport.
+''' @param totalSize Total columns in content.
+''' @param clientY Character row of content/client area (or y for scrollbar alone).
+''' @param clientH Character height of content/client area (or 1 for scrollbar alone).
+''' @return Updated 1-based scroll offset.
+FUNCTION TUI_ScrollBarHEx (x AS LONG, y AS LONG, w AS LONG, offset AS LONG, pageSize AS LONG, totalSize AS LONG, clientY AS LONG, clientH AS LONG) AS LONG
+    SHARED __TUI AS __TUI_Context
+
+    DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
+    DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
+
+    __TUI.widgetCount = __TUI.widgetCount + 1
+    DIM thisId AS LONG: thisId = __TUI.widgetCount
+
+    IF w < 3 THEN
+        COLOR origFg, origBg
+        TUI_ScrollBarHEx = offset
+        EXIT FUNCTION
+    END IF
+
+    DIM maxOffset AS LONG: maxOffset = _MAX(1, totalSize - pageSize + 1)
+    DIM curOffset AS LONG: curOffset = _CLAMP(offset, 1, maxOffset)
+    DIM pageStep AS LONG: pageStep = _MAX(1, pageSize - 1)
+    DIM trackLen AS LONG: trackLen = _MAX(1, w - 2)
+
+    DIM isDisabled AS _BYTE: isDisabled = (totalSize <= pageSize)
+    DIM thumbLen AS LONG
+    DIM travelLen AS LONG
+    DIM thumbStart AS LONG
+
+    IF NOT isDisabled THEN
+        thumbLen = _CLAMP(CLNG((CSNG(pageSize) / CSNG(_MAX(1, totalSize))) * CSNG(trackLen)), 1, trackLen - 1)
+        travelLen = trackLen - thumbLen
+        IF maxOffset > 1 _ANDALSO travelLen > 0 THEN
+            thumbStart = _CLAMP(CLNG(((curOffset - 1) / CSNG(maxOffset - 1)) * travelLen), 0, travelLen)
+        ELSE
+            thumbStart = 0
+        END IF
+    ELSE
+        thumbLen = trackLen
+        travelLen = 0
+        thumbStart = 0
+    END IF
+
+    DIM barB AS Bounds2f
+    Bounds2f_Set x, y, x + w - 0.001!, y + 0.999!, barB
+    DIM cY AS LONG: cY = _IIF(clientY > 0, clientY, y)
+    DIM cH AS LONG: cH = _IIF(clientH > 0, clientH, 1)
+    DIM clientB AS Bounds2f
+    Bounds2f_Set x, cY, x + w - 0.001!, cY + cH - 0.001!, clientB
+
+    DIM canInteract AS _BYTE
+    canInteract = (NOT __TUI_IsInputBlockedByModal) _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId)
+    DIM isBarFocusedH AS _BYTE: isBarFocusedH = (__TUI.focusedId = thisId _ANDALSO __TUI.hasNavFocus)
+    DIM isBarHovered AS _BYTE: isBarHovered = canInteract _ANDALSO Bounds2f_ContainsPoint(barB, __TUI.mousePos)
+    DIM isClientHovered AS _BYTE: isClientHovered = canInteract _ANDALSO (Bounds2f_ContainsPoint(clientB, __TUI.mousePos) _ORELSE isBarFocusedH)
+
+    IF isBarHovered THEN __TUI.hotId = thisId
+
+    IF NOT isDisabled THEN
+        IF isBarHovered _ORELSE isClientHovered THEN
+            ' Consumes Shift+Wheel over paired panes, plain wheel directly on bar, or plain wheel on H-only panes
+            DIM wheel AS DOUBLE: wheel = Input_GetMouseScrollWheelValue
+            IF wheel <> 0# THEN
+                DIM sbHSteps AS LONG: sbHSteps = __TUI_AccumulateWheelSteps(__TUI.wheelAccumH, __TUI.wheelAccumHId, thisId, wheel, 3#)
+                IF sbHSteps <> 0 THEN
+                    curOffset = _CLAMP(curOffset + sbHSteps, 1, maxOffset)
+                    IF (sbHSteps < 0 _ANDALSO curOffset = 1) _ORELSE (sbHSteps > 0 _ANDALSO curOffset = maxOffset) THEN
+                        __TUI.wheelAccumH = 0#
+                    END IF
+                END IF
+                Input_ConsumeMouseScrollWheel
+            END IF
+
+            DIM sbHKey AS LONG: sbHKey = Input_PeekKeyboardKey
+            SELECT CASE sbHKey
+                CASE _KEY_LEFT, 100204&, _KEY_UP, 100208&
+                    curOffset = _CLAMP(curOffset - 1, 1, maxOffset)
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_RIGHT, 100206&, _KEY_DOWN, 100202&
+                    curOffset = _CLAMP(curOffset + 1, 1, maxOffset)
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_PAGEUP, 100209&
+                    curOffset = _CLAMP(curOffset - pageStep, 1, maxOffset)
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_PAGEDOWN, 100203&
+                    curOffset = _CLAMP(curOffset + pageStep, 1, maxOffset)
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_HOME, 100207&
+                    curOffset = 1
+                    Input_ConsumeKeyboardKey
+                CASE _KEY_END, 100201&
+                    curOffset = maxOffset
+                    Input_ConsumeKeyboardKey
+                CASE 0
+                    IF isBarFocusedH THEN
+                        IF Input_NavLeft _ORELSE Input_NavUp THEN
+                            curOffset = _CLAMP(curOffset - 1, 1, maxOffset)
+                            Input_ConsumeNav
+                        ELSEIF Input_NavRight _ORELSE Input_NavDown THEN
+                            curOffset = _CLAMP(curOffset + 1, 1, maxOffset)
+                            Input_ConsumeNav
+                        END IF
+                    END IF
+            END SELECT
+        END IF
+
+        IF isBarHovered _ANDALSO __TUI.mousePressedL THEN
+            __TUI.focusedId = thisId
+            __TUI.activeId = thisId
+            DIM pX AS LONG: pX = INT(__TUI.mousePos.x)
+            IF pX = x THEN
+                __TUI.activePart = __TUI_PART_STEP_DEC
+                curOffset = _CLAMP(curOffset - 1, 1, maxOffset)
+            ELSEIF pX = x + w - 1 THEN
+                __TUI.activePart = __TUI_PART_STEP_INC
+                curOffset = _CLAMP(curOffset + 1, 1, maxOffset)
+            ELSE
+                DIM clickRelX AS LONG: clickRelX = pX - (x + 1)
+                IF clickRelX < thumbStart THEN
+                    __TUI.activePart = __TUI_PART_PAGE_DEC
+                    curOffset = _CLAMP(curOffset - pageStep, 1, maxOffset)
+                ELSEIF clickRelX >= thumbStart + thumbLen THEN
+                    __TUI.activePart = __TUI_PART_PAGE_INC
+                    curOffset = _CLAMP(curOffset + pageStep, 1, maxOffset)
+                ELSE
+                    __TUI.activePart = __TUI_PART_THUMB_H
+                    __TUI.thumbDragOffset = clickRelX - thumbStart
+                    __TUI.thumbDragStartPos = pX
+                    __TUI.thumbDragStartOffset = curOffset
+                END IF
+            END IF
+        END IF
+
+        ' Forgiving active thumb dragging (and single-step release cleanup for arrows/page clicks)
+        IF __TUI.activeId = thisId THEN
+            IF __TUI.activePart = __TUI_PART_THUMB_H _ANDALSO (__TUI.mouseDownL _ORELSE __TUI.mouseClickedL) THEN
+                IF travelLen > 0 THEN
+                    DIM mX AS LONG: mX = INT(__TUI.mousePos.x)
+                    IF mX = __TUI.thumbDragStartPos THEN
+                        curOffset = __TUI.thumbDragStartOffset
+                    ELSE
+                        DIM mRelX AS LONG: mRelX = mX - (x + 1)
+                        DIM dragRatio AS DOUBLE
+                        dragRatio = CDBL(mRelX - __TUI.thumbDragOffset) / CDBL(travelLen)
+                        dragRatio = _CLAMP(dragRatio, 0#, 1#)
+                        curOffset = 1 + CLNG(dragRatio * CDBL(maxOffset - 1))
+                        curOffset = _CLAMP(curOffset, 1, maxOffset)
+                    END IF
+                END IF
+            END IF
+            IF __TUI.mouseClickedL THEN
+                __TUI.activeId = 0
+                __TUI.activePart = __TUI_PART_NONE
+                TUI_ConsumeClick
+            END IF
+        END IF
+    END IF
+
+    ' Rendering
+    DIM mutedFgH AS LONG: mutedFgH = __TUI_MutedFg(origBg)
+    DIM isLeftHover AS _BYTE: isLeftHover = (NOT isDisabled _ANDALSO isBarHovered _ANDALSO INT(__TUI.mousePos.x) = x)
+    DIM isRightHover AS _BYTE: isRightHover = (NOT isDisabled _ANDALSO isBarHovered _ANDALSO INT(__TUI.mousePos.x) = x + w - 1)
+
+    ' Left Arrow
+    IF (isLeftHover _ANDALSO __TUI.mouseDownL) _ORELSE (__TUI.activeId = thisId _ANDALSO __TUI.activePart = __TUI_PART_STEP_DEC _ANDALSO __TUI.mouseDownL) THEN
+        COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_ACTIVE_ACCENT
+    ELSEIF isLeftHover THEN
+        COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG
+    ELSEIF isDisabled THEN
+        COLOR mutedFgH, origBg
+    ELSEIF isBarFocusedH THEN
+        COLOR TUI_THEME_FILL_HOVER, origBg
+    ELSE
+        COLOR TUI_THEME_TRACK_FG, origBg
+    END IF
+    _PRINTSTRING (x, y), __TUI_GLYPH_LEFT_ARROW
+
+    ' Track & Thumb
+    DIM isThumbHovered AS _BYTE
+    IF NOT isDisabled _ANDALSO isBarHovered THEN
+        DIM hoverRelX AS LONG: hoverRelX = INT(__TUI.mousePos.x) - (x + 1)
+        isThumbHovered = (hoverRelX >= thumbStart _ANDALSO hoverRelX < thumbStart + thumbLen)
+    END IF
+
+    DIM t AS LONG
+    FOR t = 0 TO trackLen - 1
+        DIM drawX AS LONG: drawX = x + 1 + t
+        IF NOT isDisabled _ANDALSO t >= thumbStart _ANDALSO t < thumbStart + thumbLen THEN
+            IF __TUI.activeId = thisId _ANDALSO __TUI.activePart = __TUI_PART_THUMB_H _ANDALSO __TUI.mouseDownL THEN
+                COLOR TUI_THEME_ACTIVE_ACCENT, origBg
+            ELSEIF isThumbHovered THEN
+                COLOR TUI_THEME_FILL_HOVER, origBg
+            ELSE
+                COLOR TUI_THEME_FILL_REST, origBg
+            END IF
+            _PRINTSTRING (drawX, y), __TUI_GLYPH_SOLID
+        ELSE
+            IF isDisabled THEN
+                COLOR mutedFgH, origBg
+            ELSE
+                COLOR TUI_THEME_TRACK_FG, origBg
+            END IF
+            _PRINTSTRING (drawX, y), __TUI_GLYPH_HLINE
+        END IF
+    NEXT t
+
+    ' Right Arrow
+    IF (isRightHover _ANDALSO __TUI.mouseDownL) _ORELSE (__TUI.activeId = thisId _ANDALSO __TUI.activePart = __TUI_PART_STEP_INC _ANDALSO __TUI.mouseDownL) THEN
+        COLOR TUI_THEME_ACTIVE_TEXT_FG, TUI_THEME_ACTIVE_ACCENT
+    ELSEIF isRightHover THEN
+        COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG
+    ELSEIF isDisabled THEN
+        COLOR mutedFgH, origBg
+    ELSEIF isBarFocusedH THEN
+        COLOR TUI_THEME_FILL_HOVER, origBg
+    ELSE
+        COLOR TUI_THEME_TRACK_FG, origBg
+    END IF
+    _PRINTSTRING (x + w - 1, y), __TUI_GLYPH_RIGHT_ARROW
+
+    COLOR origFg, origBg
+    TUI_ScrollBarHEx = curOffset
+END FUNCTION
+
+''' @brief Renders a standalone horizontal scrollbar with proportional thumb and forgiving drag.
+''' @param x Character column of left stepper.
+''' @param y Character row.
+''' @param w Total width in characters (minimum 3: left arrow, track, right arrow).
+''' @param offset Current 1-based scroll offset (1..totalSize - pageSize + 1).
+''' @param pageSize Visible columns in viewport.
+''' @param totalSize Total columns in content.
+''' @return Updated 1-based scroll offset.
+FUNCTION TUI_ScrollBarH (x AS LONG, y AS LONG, w AS LONG, offset AS LONG, pageSize AS LONG, totalSize AS LONG) AS LONG
+    TUI_ScrollBarH = TUI_ScrollBarHEx(x, y, w, offset, pageSize, totalSize, y, 1)
+END FUNCTION

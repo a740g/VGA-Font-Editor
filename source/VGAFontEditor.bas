@@ -34,6 +34,7 @@ $COLOR:32
 '$INCLUDE:'Input.bm'
 '$INCLUDE:'ANSIPrint.bi'
 '$INCLUDE:'VGAFont.bi'
+'$include:'TUI.bm'
 
 CONST APP_NAME = "VGA Font Editor"
 ' Program events
