@@ -2525,7 +2525,7 @@ FUNCTION TUI_MenuPopup (x AS LONG, y AS LONG, items() AS STRING, itemCount AS LO
     FOR i = 1 TO itemCount
         rowY = y + i
         IF items(i) = "-" THEN
-            COLOR TUI_THEME_BORDER_LO, TUI_THEME_CHROME_BG
+            COLOR TUI_THEME_BORDER_HI, TUI_THEME_CHROME_BG
             __TUI_PrintAt x, rowY, CHR$(195) + STRING$(boxW - 2, __TUI_GLYPH_HLINE) + CHR$(180)
         ELSE
             Bounds2f_Set x + 1, rowY, x + boxW - 1.001!, rowY + 0.999!, b
