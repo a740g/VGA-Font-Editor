@@ -17,8 +17,8 @@ $VERSIONINFO:OriginalFilename='VGAFontEditor.exe'
 $VERSIONINFO:ProductName='VGA Font Editor'
 $VERSIONINFO:Web='https://github.com/a740g'
 $VERSIONINFO:Comments='https://github.com/a740g'
-$VERSIONINFO:FILEVERSION#=5,3,0,0
-$VERSIONINFO:PRODUCTVERSION#=5,3,0,0
+$VERSIONINFO:FILEVERSION#=5,3,2,0
+$VERSIONINFO:PRODUCTVERSION#=5,3,2,0
 $EXEICON:'./VGAFontEditor.ico'
 
 $RESIZE:SMOOTH
@@ -61,14 +61,15 @@ __Ed_InitState
 __Ed_HandleCommandLine
 __Ed_UpdateWindowTitle
 
-DIM AS _BYTE shouldQuit, strokeStart, frameModified, strokeModified, prevPainting, modalConfirm
-DIM AS LONG actionCode
+DIM AS _BYTE shouldQuit, strokeStart, frameModified, strokeModified, prevPainting, modalConfirm, pendingConfirm
+DIM AS LONG actionCode, pendingAction, pendingDelay
 
 DO
     TUI_Begin
 
-    IF TUI_WindowShouldClose THEN
-        IF __Ed_ConfirmDiscardOrQuit THEN shouldQuit = _TRUE
+    IF TUI_WindowShouldClose _ANDALSO pendingAction = EDITOR_ACT_NONE THEN
+        pendingAction = EDITOR_ACT_QUIT
+        pendingDelay = 1
     END IF
 
     ' Handle drag-and-drop file import (opens first dropped file)
@@ -116,21 +117,48 @@ DO
 
     TUI_End
 
-    ' Handle modal confirmation outside TUI_Begin/TUI_End
+    ' Defer blocking OS dialogs until a settled frame (closed menu, raised button) is displayed
     IF modalConfirm <> EDITOR_MODAL_NONE THEN
-        __Ed_HandleModalConfirm modalConfirm
+        IF modalConfirm = EDITOR_MODAL_EXPORT_ATLAS _ORELSE modalConfirm = EDITOR_MODAL_NEW _ORELSE modalConfirm = EDITOR_MODAL_IMPORT_ATLAS _ORELSE modalConfirm = EDITOR_MODAL_IMPORT_FONT THEN
+            IF modalConfirm = EDITOR_MODAL_EXPORT_ATLAS THEN __Ed_State.modalId = EDITOR_MODAL_NONE
+            pendingConfirm = modalConfirm
+            pendingDelay = 1
+        ELSE
+            __Ed_HandleModalConfirm modalConfirm
+        END IF
     END IF
 
-    ' Handle keyboard shortcuts through TUI (automatically gated on modal/menu/text focus)
-    IF actionCode = EDITOR_ACT_NONE THEN
+    IF actionCode = EDITOR_ACT_NONE _ANDALSO pendingAction = EDITOR_ACT_NONE _ANDALSO pendingConfirm = EDITOR_MODAL_NONE THEN
         actionCode = __Ed_PollShortcuts
     END IF
 
     IF actionCode <> EDITOR_ACT_NONE THEN
-        __Ed_ExecuteAction actionCode, shouldQuit
+        IF __Ed_IsBlockingAction(actionCode) THEN
+            pendingAction = actionCode
+            pendingDelay = 1
+        ELSE
+            __Ed_ExecuteAction actionCode, shouldQuit
+        END IF
     END IF
 
     _DISPLAY
+
+    IF pendingAction <> EDITOR_ACT_NONE _ORELSE pendingConfirm <> EDITOR_MODAL_NONE THEN
+        IF pendingDelay > 0 THEN
+            pendingDelay = pendingDelay - 1
+        ELSE
+            IF pendingAction <> EDITOR_ACT_NONE THEN
+                DIM runAction AS LONG: runAction = pendingAction
+                pendingAction = EDITOR_ACT_NONE
+                __Ed_ExecuteAction runAction, shouldQuit
+            ELSEIF pendingConfirm <> EDITOR_MODAL_NONE THEN
+                DIM runConfirm AS _BYTE: runConfirm = pendingConfirm
+                pendingConfirm = EDITOR_MODAL_NONE
+                __Ed_HandleModalConfirm runConfirm
+            END IF
+        END IF
+    END IF
+
     _LIMIT __APP_FPS
 LOOP UNTIL shouldQuit
 
@@ -617,6 +645,16 @@ FUNCTION __Ed_PollShortcuts () AS LONG
     ELSEIF TUI_Shortcut(_ASC_RIGHTSQUAREBRACKET, TUI_MOD_NONE) THEN
         __Ed_State.selectedGlyph = (__Ed_State.selectedGlyph + 1) AND 255
     END IF
+END FUNCTION
+
+''' @brief Reports whether an action opens a blocking native OS dialog and should wait for a settled UI frame.
+''' @param actionCode Action constant (EDITOR_ACT_*).
+''' @return _TRUE when the action invokes _OPENFILEDIALOG$, _SAVEFILEDIALOG$, or _MESSAGEBOX.
+FUNCTION __Ed_IsBlockingAction (actionCode AS LONG) AS _BYTE
+    SELECT CASE actionCode
+        CASE EDITOR_ACT_OPEN, EDITOR_ACT_IMPORT_ATLAS, EDITOR_ACT_IMPORT_FONT, EDITOR_ACT_SAVE_PSF1, EDITOR_ACT_SAVE_PSF1_AS, EDITOR_ACT_QUIT
+            __Ed_IsBlockingAction = _TRUE
+    END SELECT
 END FUNCTION
 
 ''' @brief Dispatches a chosen editor action code against application state and BitmapFont.

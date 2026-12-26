@@ -2603,7 +2603,7 @@ FUNCTION TUI_MenuBar (y AS LONG, cols AS LONG, titles() AS STRING, titleCount AS
 
         IF isHover THEN
             __TUI.hotMenuIdx = i
-            IF __TUI.mouseClickedL THEN
+            IF TUI_IsMouseClickedInBounds(b) THEN
                 IF openIdx = i THEN
                     openIdx = 0
                 ELSE
@@ -2748,10 +2748,10 @@ FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS 
             isHover = Bounds2f_ContainsPoint(b, __TUI.mousePos)
             IF isHover THEN
                 IF isItemDisabled THEN
-                    IF __TUI.mouseClickedL THEN TUI_ConsumeClick
+                    IF TUI_IsMouseClickedInBounds(b) THEN TUI_ConsumeClick
                 ELSE
                     selectedIdx = i
-                    IF __TUI.mouseClickedL THEN
+                    IF TUI_IsMouseClickedInBounds(b) THEN
                         result = i
                         TUI_ConsumeClick
                     END IF
@@ -2774,11 +2774,13 @@ FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS 
         END IF
     NEXT i
 
-    ' Click outside popup dismisses it
+    ' Dismiss only when both press and release occurred outside the popup; absorb mismatched drags
     IF result = 0 _ANDALSO __TUI.mouseClickedL THEN
         Bounds2f_Set x, y, x + boxW - 0.001!, y + boxH - 0.001!, b
-        IF NOT Bounds2f_ContainsPoint(b, __TUI.mousePos) THEN
+        IF NOT Bounds2f_ContainsPoint(b, __TUI.mouseDownCell) _ANDALSO NOT Bounds2f_ContainsPoint(b, __TUI.mouseUpCell) THEN
             result = -1
+        ELSE
+            TUI_ConsumeClick
         END IF
     END IF
 

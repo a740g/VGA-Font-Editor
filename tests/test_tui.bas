@@ -237,10 +237,29 @@ SUB Test_DisabledMenuAndControls ()
 
     __TUI.mouseClickedL = _TRUE
     Vector2f_Set 4, 3, __TUI.mousePos ' inside row 3 (item 1)
+    Vector2f_Set 4, 3, __TUI.mouseDownCell
+    Vector2f_Set 4, 3, __TUI.mouseUpCell
     DIM res AS LONG: res = TUI_MenuPopupEx(2, 2, items(), 3, sel, mask)
     TEST_CHECK res = 0, "clicking disabled menu item returns 0"
     TEST_CHECK sel = 3, "selection skips disabled item and separator to item 3"
     TEST_CHECK __TUI.menuOpen, "menuOpen flag set while popup active"
+
+    ' Press on item 1 (row 3), drag & release on enabled item 3 (row 5) must NOT trigger item 3
+    __TUI.mouseClickedL = _TRUE
+    Vector2f_Set 4, 5, __TUI.mousePos
+    Vector2f_Set 4, 3, __TUI.mouseDownCell
+    Vector2f_Set 4, 5, __TUI.mouseUpCell
+    res = TUI_MenuPopupEx(2, 2, items(), 3, sel, 0~&)
+    TEST_CHECK res = 0, "press-drag-release across menu items does not click target"
+    TEST_CHECK_FALSE __TUI.mouseClickedL, "mismatched drag click is consumed"
+
+    ' Press and release both inside enabled item 3 (row 5) MUST trigger item 3
+    __TUI.mouseClickedL = _TRUE
+    Vector2f_Set 4, 5, __TUI.mousePos
+    Vector2f_Set 4, 5, __TUI.mouseDownCell
+    Vector2f_Set 4, 5, __TUI.mouseUpCell
+    res = TUI_MenuPopupEx(2, 2, items(), 3, sel, 0~&)
+    TEST_CHECK res = 3, "press and release inside enabled item selects item 3"
 
     ' Shortcut must yield while menuOpen is active
     TEST_CHECK_FALSE TUI_Shortcut(TUI_KEY_F1, TUI_MOD_NONE), "shortcut gated while menu open"
