@@ -6,9 +6,9 @@
 $INCLUDEONCE
 
 ''' @brief Loads a file from disk or from a URL into memory.
-''' @param PathOrURL The local file path or URL to load.
+''' @param pathOrURL The local file path or URL to load.
 ''' @return The loaded file content as a string, or empty string on failure.
-DECLARE FUNCTION File_Load (PathOrURL AS STRING) AS STRING
+DECLARE FUNCTION File_Load (pathOrURL AS STRING) AS STRING
 
 ''' @brief Loads a whole file from disk into memory.
 ''' @param path The local file path to load.

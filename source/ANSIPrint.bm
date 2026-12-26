@@ -1,0 +1,745 @@
+'-----------------------------------------------------------------------------------------------------------------------
+' ANSI Escape Sequence Emulator
+' Copyright (c) 2026 Samuel Gomes
+'-----------------------------------------------------------------------------------------------------------------------
+
+$INCLUDEONCE
+
+'$INCLUDE:'ANSIPrint.bi'
+'$INCLUDE:'Asc.bi'
+'$INCLUDE:'Vector2i.bi'
+
+' ANSI escape sequence constants
+CONST __ANSIPRINT_ESC_DECSC~%% = 55~%% ' Save Cursor Position in Memory
+CONST __ANSIPRINT_ESC_DECSR~%% = 56~%% ' Restore Cursor Position from Memory
+CONST __ANSIPRINT_ESC_CSI_CUU~%% = 65~%% ' Cursor Up
+CONST __ANSIPRINT_ESC_CSI_CUD~%% = 66~%% ' Cursor Down
+CONST __ANSIPRINT_ESC_CSI_CUF~%% = 67~%% ' Cursor Forward/Right
+CONST __ANSIPRINT_ESC_CSI_CUB~%% = 68~%% ' Cursor Back/Left
+CONST __ANSIPRINT_ESC_CSI_CNL~%% = 69~%% ' Cursor Next Line
+CONST __ANSIPRINT_ESC_CSI_CPL~%% = 70~%% ' Cursor Previous Line
+CONST __ANSIPRINT_ESC_CSI_CHA~%% = 71~%% ' Cursor Horizontal Absolute
+CONST __ANSIPRINT_ESC_CSI_CUP~%% = 72~%% ' Cursor Position
+CONST __ANSIPRINT_ESC_CSI_ED~%% = 74~%% ' Erase in Display
+CONST __ANSIPRINT_ESC_CSI_EL~%% = 75~%% ' Erase in Line
+CONST __ANSIPRINT_ESC_RI~%% = 77~%% ' Reverse Index
+CONST __ANSIPRINT_ESC_CSI~%% = 91~%% ' Control Sequence Introducer
+CONST __ANSIPRINT_ESC_CSI_VPA~%% = 100~%% ' Vertical Line Position Absolute
+CONST __ANSIPRINT_ESC_CSI_HVP~%% = 102~%% ' Horizontal Vertical Position
+CONST __ANSIPRINT_ESC_CSI_SM~%% = 104~%% ' ANSI.SYS: Set screen mode
+CONST __ANSIPRINT_ESC_CSI_RM~%% = 108~%% ' ANSI.SYS: Reset screen mode
+CONST __ANSIPRINT_ESC_CSI_SGR~%% = 109~%% ' Select Graphic Rendition
+CONST __ANSIPRINT_ESC_CSI_DECSCUSR~%% = 113~%% ' Cursor Shape
+CONST __ANSIPRINT_ESC_CSI_SCP~%% = 115~%% ' Save Current Cursor Position
+CONST __ANSIPRINT_ESC_CSI_PABLODRAW_24BPP~%% = 116~%% ' PabloDraw 24-bit ANSI sequences
+CONST __ANSIPRINT_ESC_CSI_RCP~%% = 117~%% ' Restore Saved Cursor Position
+
+' Parser states
+CONST __ANSIPRINT_STATE_TEXT& = 0& ' when parsing regular text & control characters
+CONST __ANSIPRINT_STATE_BEGIN& = 1& ' when beginning an escape sequence
+CONST __ANSIPRINT_STATE_SEQUENCE& = 2& ' when parsing a control sequence introducer
+CONST __ANSIPRINT_STATE_END& = 3& ' when the end of the character stream has been reached
+
+' Defaults
+CONST __ANSIPRINT_DEFAULT_FG_COLOR~& = 7~&
+CONST __ANSIPRINT_DEFAULT_BG_COLOR~& = 0~&
+CONST __ANSIPRINT_ARG_COUNT& = 10& ' initial number of CSI argument slots
+
+' Matches the QB64 BGRA 32-bit color layout for little endian systems
+TYPE __ANSIPrint_ColorBGRA
+    b AS _UNSIGNED _BYTE
+    g AS _UNSIGNED _BYTE
+    r AS _UNSIGNED _BYTE
+    a AS _UNSIGNED _BYTE
+END TYPE
+
+TYPE __ANSIPrint_StateData
+    isInitialized AS _BYTE ' was the library initialized?
+    state AS LONG ' current parser state
+    argIndex AS LONG ' current CSI argument index & count; 0 means no arguments
+    fgColor AS _UNSIGNED LONG ' foreground color
+    bgColor AS _UNSIGNED LONG ' background color
+    isBold AS _BYTE ' high intensity foreground color
+    isBlink AS _BYTE ' high intensity background color
+    isInvert AS _BYTE ' inverted colors (fg <-> bg)
+    posDEC AS Vector2i ' DEC saved cursor position
+    posSCO AS Vector2i ' SCO saved cursor position
+    lastChar AS _UNSIGNED _BYTE ' last character rendered
+    lastCharX AS LONG ' x position of the last printed character
+END TYPE
+
+DIM __ANSIPrint_State AS __ANSIPrint_StateData ' emulator state
+DIM __ANSIPrint_ColorLUT(0 TO 255) AS __ANSIPrint_ColorBGRA ' RGB table for legacy ANSI colors
+REDIM __ANSIPrint_Args(1 TO __ANSIPRINT_ARG_COUNT) AS LONG ' CSI dynamic argument list
+
+''' @brief Initializes emulator global variables and color lookup tables.
+''' @note Exits early when already initialized; call ANSIPrint_Reset to force reinitialization.
+SUB ANSIPrint_Initialize ()
+    SHARED __ANSIPrint_State AS __ANSIPrint_StateData
+    SHARED __ANSIPrint_ColorLUT() AS __ANSIPrint_ColorBGRA
+    SHARED __ANSIPrint_Args() AS LONG
+
+    IF __ANSIPrint_State.isInitialized THEN EXIT SUB ' leave if already initialized
+
+    ' The first 16 are the standard 16 ANSI colors (matches QB64's VGA palette with different indices)
+    __ANSIPrint_ColorLUT(0).r = 0: __ANSIPrint_ColorLUT(0).g = 0: __ANSIPrint_ColorLUT(0).b = 0: __ANSIPrint_ColorLUT(0).a = 255 ' 0: black
+    __ANSIPrint_ColorLUT(1).r = 170: __ANSIPrint_ColorLUT(1).g = 0: __ANSIPrint_ColorLUT(1).b = 0: __ANSIPrint_ColorLUT(1).a = 255 ' 1: red
+    __ANSIPrint_ColorLUT(2).r = 0: __ANSIPrint_ColorLUT(2).g = 170: __ANSIPrint_ColorLUT(2).b = 0: __ANSIPrint_ColorLUT(2).a = 255 ' 2: green
+    __ANSIPrint_ColorLUT(3).r = 170: __ANSIPrint_ColorLUT(3).g = 85: __ANSIPrint_ColorLUT(3).b = 0: __ANSIPrint_ColorLUT(3).a = 255 ' 3: brown
+    __ANSIPrint_ColorLUT(4).r = 0: __ANSIPrint_ColorLUT(4).g = 0: __ANSIPrint_ColorLUT(4).b = 170: __ANSIPrint_ColorLUT(4).a = 255 ' 4: blue
+    __ANSIPrint_ColorLUT(5).r = 170: __ANSIPrint_ColorLUT(5).g = 0: __ANSIPrint_ColorLUT(5).b = 170: __ANSIPrint_ColorLUT(5).a = 255 ' 5: magenta
+    __ANSIPrint_ColorLUT(6).r = 0: __ANSIPrint_ColorLUT(6).g = 170: __ANSIPrint_ColorLUT(6).b = 170: __ANSIPrint_ColorLUT(6).a = 255 ' 6: cyan
+    __ANSIPrint_ColorLUT(7).r = 170: __ANSIPrint_ColorLUT(7).g = 170: __ANSIPrint_ColorLUT(7).b = 170: __ANSIPrint_ColorLUT(7).a = 255 ' 7: white
+    __ANSIPrint_ColorLUT(8).r = 85: __ANSIPrint_ColorLUT(8).g = 85: __ANSIPrint_ColorLUT(8).b = 85: __ANSIPrint_ColorLUT(8).a = 255 ' 8: grey
+    __ANSIPrint_ColorLUT(9).r = 255: __ANSIPrint_ColorLUT(9).g = 85: __ANSIPrint_ColorLUT(9).b = 85: __ANSIPrint_ColorLUT(9).a = 255 ' 9: bright red
+    __ANSIPrint_ColorLUT(10).r = 85: __ANSIPrint_ColorLUT(10).g = 255: __ANSIPrint_ColorLUT(10).b = 85: __ANSIPrint_ColorLUT(10).a = 255 ' 10: bright green
+    __ANSIPrint_ColorLUT(11).r = 255: __ANSIPrint_ColorLUT(11).g = 255: __ANSIPrint_ColorLUT(11).b = 85: __ANSIPrint_ColorLUT(11).a = 255 ' 11: bright yellow
+    __ANSIPrint_ColorLUT(12).r = 85: __ANSIPrint_ColorLUT(12).g = 85: __ANSIPrint_ColorLUT(12).b = 255: __ANSIPrint_ColorLUT(12).a = 255 ' 12: bright blue
+    __ANSIPrint_ColorLUT(13).r = 255: __ANSIPrint_ColorLUT(13).g = 85: __ANSIPrint_ColorLUT(13).b = 255: __ANSIPrint_ColorLUT(13).a = 255 ' 13: bright magenta
+    __ANSIPrint_ColorLUT(14).r = 85: __ANSIPrint_ColorLUT(14).g = 255: __ANSIPrint_ColorLUT(14).b = 255: __ANSIPrint_ColorLUT(14).a = 255 ' 14: bright cyan
+    __ANSIPrint_ColorLUT(15).r = 255: __ANSIPrint_ColorLUT(15).g = 255: __ANSIPrint_ColorLUT(15).b = 255: __ANSIPrint_ColorLUT(15).a = 255 ' 15: bright white
+
+    ' The next 216 colors (16 - 231) are formed by a 3bpc RGB value offset by 16
+    DIM AS LONG c, i
+    FOR c = 16 TO 231
+        i = ((c - 16) \ 36) MOD 6
+        IF i = 0 THEN __ANSIPrint_ColorLUT(c).r = 0 ELSE __ANSIPrint_ColorLUT(c).r = (14135 + 10280 * i) \ 256
+
+        i = ((c - 16) \ 6) MOD 6
+        IF i = 0 THEN __ANSIPrint_ColorLUT(c).g = 0 ELSE __ANSIPrint_ColorLUT(c).g = (14135 + 10280 * i) \ 256
+
+        i = ((c - 16) \ 1) MOD 6
+        IF i = 0 THEN __ANSIPrint_ColorLUT(c).b = 0 ELSE __ANSIPrint_ColorLUT(c).b = (14135 + 10280 * i) \ 256
+
+        __ANSIPrint_ColorLUT(c).a = 255
+    NEXT c
+
+    ' The final 24 colors (232 - 255) are grayscale
+    FOR c = 232 TO 255
+        i = (2056 + 2570 * (c - 232)) \ 256
+        __ANSIPrint_ColorLUT(c).r = i
+        __ANSIPrint_ColorLUT(c).g = i
+        __ANSIPrint_ColorLUT(c).b = i
+        __ANSIPrint_ColorLUT(c).a = 255
+    NEXT c
+
+    REDIM __ANSIPrint_Args(1 TO UBOUND(__ANSIPrint_Args)) AS LONG ' reset the CSI arg list
+
+    __ANSIPrint_State.state = __ANSIPRINT_STATE_TEXT ' start parsing regular text by default
+    __ANSIPrint_State.argIndex = 0 ' reset argument index
+
+    ' Reset the foreground and background color
+    __ANSIPrint_State.fgColor = __ANSIPRINT_DEFAULT_FG_COLOR
+    ANSIPrint_SetTextCanvasColor __ANSIPrint_State.fgColor, _FALSE, _TRUE
+    __ANSIPrint_State.bgColor = __ANSIPRINT_DEFAULT_BG_COLOR
+    ANSIPrint_SetTextCanvasColor __ANSIPrint_State.bgColor, _TRUE, _TRUE
+
+    ' Reset text attributes
+    __ANSIPrint_State.isBold = _FALSE
+    __ANSIPrint_State.isBlink = _FALSE
+    __ANSIPrint_State.isInvert = _FALSE
+
+    ' Get the current cursor position
+    __ANSIPrint_State.posDEC.x = POS(0)
+    __ANSIPrint_State.posDEC.y = CSRLIN
+    __ANSIPrint_State.posSCO = __ANSIPrint_State.posDEC
+
+    __ANSIPrint_State.lastChar = 0
+    __ANSIPrint_State.lastCharX = 0
+
+    IF _PIXELSIZE = 0 THEN
+        _BLINK OFF ' use ICE colors
+    ELSE
+        _PRINTMODE _FILLBACKGROUND ' set _PRINTMODE to fill the background for graphics mode
+    END IF
+
+    _CONTROLCHR ON ' get assist from QB64's control character handling (only for tabs)
+
+    __ANSIPrint_State.isInitialized = _TRUE ' mark initialization complete
+END SUB
+
+''' @brief Resets the ANSI emulator to a clean initialized state.
+SUB ANSIPrint_Reset ()
+    SHARED __ANSIPrint_State AS __ANSIPrint_StateData
+
+    __ANSIPrint_State.isInitialized = _FALSE ' force reinitialization
+    ANSIPrint_Initialize
+END SUB
+
+''' @brief Processes a single byte according to the current ANSI parser state.
+''' @param character Byte to process (0 to 255).
+''' @return _TRUE to continue processing input, _FALSE when EOF (SUB) has been reached.
+FUNCTION ANSIPrint_PrintCharacter (character AS _UNSIGNED _BYTE) AS _BYTE
+    SHARED __ANSIPrint_State AS __ANSIPrint_StateData
+    SHARED __ANSIPrint_Args() AS LONG
+
+    ANSIPrint_PrintCharacter = _TRUE ' keep going unless EOF is reached
+
+    DIM AS LONG x, y, z
+
+    SELECT CASE __ANSIPrint_State.state
+        CASE __ANSIPRINT_STATE_TEXT ' handle normal characters (including some control characters)
+            SELECT CASE character
+                CASE _ASC_SUB ' stop processing and exit loop on EOF (usually put by SAUCE blocks)
+                    __ANSIPrint_State.state = __ANSIPRINT_STATE_END
+
+                CASE _ASC_BEL ' handle Bell - because QB64 does not (even with ControlChr On)
+                    BEEP
+
+                CASE _ASC_BS ' handle Backspace - because QB64 does not (even with ControlChr On)
+                    x = POS(0) - 1
+                    IF x > 0 THEN LOCATE , x ' move left only if not on the edge
+
+                CASE _ASC_LF ' handle Line Feed (including EOL CRLF special case)
+                    PRINT STRING$(1 - (_ASC_CR = __ANSIPrint_State.lastChar AND ANSIPrint_GetTextCanvasWidth = __ANSIPrint_State.lastCharX), character);
+
+                CASE _ASC_FF ' handle Form Feed - because QB64 does not (even with ControlChr On)
+                    LOCATE 1, 1
+
+                CASE _ASC_CR ' handle Carriage Return without advancing to the next line
+                    LOCATE , 1
+
+                CASE _ASC_ESC ' handle escape character
+                    __ANSIPrint_State.state = __ANSIPRINT_STATE_BEGIN
+
+                CASE _ASC_RS, _ASC_US ' QB64 does non-ANSI stuff with these two when ControlChr is On
+                    _CONTROLCHR OFF
+                    __ANSIPrint_State.lastCharX = POS(0)
+                    PRINT CHR$(character);
+                    _CONTROLCHR ON
+
+                CASE ELSE ' print the character
+                    __ANSIPrint_State.lastCharX = POS(0)
+                    PRINT CHR$(character);
+
+            END SELECT
+
+        CASE __ANSIPRINT_STATE_BEGIN ' handle escape sequence
+            SELECT CASE character
+                CASE IS < _ASC_SPACE ' handle escaped character
+                    _CONTROLCHR OFF
+                    __ANSIPrint_State.lastCharX = POS(0)
+                    PRINT CHR$(character);
+                    _CONTROLCHR ON
+                    __ANSIPrint_State.state = __ANSIPRINT_STATE_TEXT
+
+                CASE __ANSIPRINT_ESC_DECSC ' Save Cursor Position in Memory
+                    __ANSIPrint_State.posDEC.x = POS(0)
+                    __ANSIPrint_State.posDEC.y = CSRLIN
+                    __ANSIPrint_State.state = __ANSIPRINT_STATE_TEXT
+
+                CASE __ANSIPRINT_ESC_DECSR ' Restore Cursor Position from Memory
+                    LOCATE __ANSIPrint_State.posDEC.y, __ANSIPrint_State.posDEC.x
+                    __ANSIPrint_State.state = __ANSIPRINT_STATE_TEXT
+
+                CASE __ANSIPRINT_ESC_RI ' Reverse Index
+                    y = CSRLIN - 1
+                    IF y > 0 THEN LOCATE y
+                    __ANSIPrint_State.state = __ANSIPRINT_STATE_TEXT
+
+                CASE __ANSIPRINT_ESC_CSI ' handle CSI
+                    REDIM __ANSIPrint_Args(1 TO UBOUND(__ANSIPrint_Args)) AS LONG ' reset arguments without freeing memory
+                    __ANSIPrint_State.argIndex = 0
+                    __ANSIPrint_State.state = __ANSIPRINT_STATE_SEQUENCE
+
+                CASE ELSE ' throw an error for stuff we are not handling
+                    ERROR _ERR_FEATURE_UNAVAILABLE
+
+            END SELECT
+
+        CASE __ANSIPRINT_STATE_SEQUENCE ' handle CSI sequence
+            SELECT CASE character
+                CASE ASC_0 TO _ASC_QUESTION ' argument bytes
+                    IF __ANSIPrint_State.argIndex < 1 THEN __ANSIPrint_State.argIndex = 1
+
+                    SELECT CASE character
+                        CASE ASC_0 TO ASC_9 ' handle sequence numeric arguments
+                            __ANSIPrint_Args(__ANSIPrint_State.argIndex) = __ANSIPrint_Args(__ANSIPrint_State.argIndex) * 10 + character - ASC_0
+
+                        CASE _ASC_SEMICOLON ' handle sequence argument separators
+                            __ANSIPrint_State.argIndex = __ANSIPrint_State.argIndex + 1
+                            IF __ANSIPrint_State.argIndex > UBOUND(__ANSIPrint_Args) THEN
+                                REDIM _PRESERVE __ANSIPrint_Args(1 TO __ANSIPrint_State.argIndex) AS LONG
+                            END IF
+
+                        CASE _ASC_EQUAL, _ASC_GREATERTHAN, _ASC_QUESTION ' handle lead-in prefix
+                            ' Ignored
+
+                        CASE ELSE ' throw an error for stuff we are not handling
+                            ERROR _ERR_FEATURE_UNAVAILABLE
+
+                    END SELECT
+
+                CASE _ASC_SPACE TO _ASC_FORWARDSLASH ' intermediate bytes
+                    SELECT CASE character
+                        CASE _ASC_SPACE ' ignore spaces
+
+                        CASE ELSE ' throw an error for stuff we are not handling
+                            ERROR _ERR_FEATURE_UNAVAILABLE
+
+                    END SELECT
+
+                CASE _ASC_ATSIGN TO _ASC_TILDE ' final byte
+                    SELECT CASE character
+                        CASE __ANSIPRINT_ESC_CSI_SM, __ANSIPRINT_ESC_CSI_RM ' Set and reset screen mode
+                            IF __ANSIPrint_State.argIndex > 1 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            SELECT CASE __ANSIPrint_Args(1)
+                                CASE 0 TO 6, 14 TO 18 ' all mode changes are ignored; screen type must be set by caller
+
+                                CASE 7 ' Enable / disable line wrapping
+                                    IF __ANSIPRINT_ESC_CSI_RM = character THEN
+                                        ERROR _ERR_FEATURE_UNAVAILABLE
+                                    END IF
+
+                                CASE 12 ' Text Cursor Enable / Disable Blinking
+
+                                CASE 25 ' make cursor visible / invisible
+                                    IF __ANSIPRINT_ESC_CSI_SM = character THEN
+                                        LOCATE , , 1
+                                    ELSE
+                                        LOCATE , , 0
+                                    END IF
+
+                                CASE ELSE
+                                    ERROR _ERR_FEATURE_UNAVAILABLE
+
+                            END SELECT
+
+                        CASE __ANSIPRINT_ESC_CSI_ED ' Erase in Display
+                            IF __ANSIPrint_State.argIndex > 1 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            SELECT CASE __ANSIPrint_Args(1)
+                                CASE 0 ' clear from cursor to end of screen
+                                    ANSIPrint_ClearTextCanvasArea POS(0), CSRLIN, ANSIPrint_GetTextCanvasWidth, CSRLIN
+                                    ANSIPrint_ClearTextCanvasArea 1, CSRLIN + 1, ANSIPrint_GetTextCanvasWidth, ANSIPrint_GetTextCanvasHeight
+
+                                CASE 1 ' clear from cursor to beginning of screen
+                                    ANSIPrint_ClearTextCanvasArea 1, CSRLIN, POS(0), CSRLIN
+                                    ANSIPrint_ClearTextCanvasArea 1, 1, ANSIPrint_GetTextCanvasWidth, CSRLIN - 1
+
+                                CASE 2 ' clear entire screen (and move cursor to upper left like ANSI.SYS)
+                                    CLS
+
+                                CASE 3 ' clear entire screen (scrollback not supported)
+                                    ANSIPrint_ClearTextCanvasArea 1, 1, ANSIPrint_GetTextCanvasWidth, ANSIPrint_GetTextCanvasHeight
+
+                                CASE ELSE
+                                    ERROR _ERR_FEATURE_UNAVAILABLE
+
+                            END SELECT
+
+                        CASE __ANSIPRINT_ESC_CSI_EL ' Erase in Line
+                            IF __ANSIPrint_State.argIndex > 1 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            SELECT CASE __ANSIPrint_Args(1)
+                                CASE 0 ' erase from cursor to end of line
+                                    ANSIPrint_ClearTextCanvasArea POS(0), CSRLIN, ANSIPrint_GetTextCanvasWidth, CSRLIN
+
+                                CASE 1 ' erase from start of line to cursor
+                                    ANSIPrint_ClearTextCanvasArea 1, CSRLIN, POS(0), CSRLIN
+
+                                CASE 2 ' erase the entire line
+                                    ANSIPrint_ClearTextCanvasArea 1, CSRLIN, ANSIPrint_GetTextCanvasWidth, CSRLIN
+
+                                CASE ELSE
+                                    ERROR _ERR_FEATURE_UNAVAILABLE
+
+                            END SELECT
+
+                        CASE __ANSIPRINT_ESC_CSI_SGR ' Select Graphic Rendition
+                            x = 1
+                            IF __ANSIPrint_State.argIndex < 1 THEN __ANSIPrint_State.argIndex = 1 ' treat [m as [0m
+                            DO WHILE x <= __ANSIPrint_State.argIndex
+                                SELECT CASE __ANSIPrint_Args(x)
+                                    CASE 0 ' reset all modes (styles and colors)
+                                        __ANSIPrint_State.fgColor = __ANSIPRINT_DEFAULT_FG_COLOR
+                                        __ANSIPrint_State.bgColor = __ANSIPRINT_DEFAULT_BG_COLOR
+                                        __ANSIPrint_State.isBold = _FALSE
+                                        __ANSIPrint_State.isBlink = _FALSE
+                                        __ANSIPrint_State.isInvert = _FALSE
+                                        ANSIPrint_SetTextCanvasColor __ANSIPrint_State.fgColor, __ANSIPrint_State.isInvert, _TRUE
+                                        ANSIPrint_SetTextCanvasColor __ANSIPrint_State.bgColor, NOT __ANSIPrint_State.isInvert, _TRUE
+
+                                    CASE 1 ' enable high intensity colors
+                                        IF __ANSIPrint_State.fgColor < 8 THEN __ANSIPrint_State.fgColor = __ANSIPrint_State.fgColor + 8
+                                        __ANSIPrint_State.isBold = _TRUE
+                                        ANSIPrint_SetTextCanvasColor __ANSIPrint_State.fgColor, __ANSIPrint_State.isInvert, _TRUE
+
+                                    CASE 2, 22 ' enable low intensity, disable high intensity colors
+                                        IF __ANSIPrint_State.fgColor > 7 THEN __ANSIPrint_State.fgColor = __ANSIPrint_State.fgColor - 8
+                                        __ANSIPrint_State.isBold = _FALSE
+                                        ANSIPrint_SetTextCanvasColor __ANSIPrint_State.fgColor, __ANSIPrint_State.isInvert, _TRUE
+
+                                    CASE 3, 4, 23, 24 ' italic & underline ignored
+
+                                    CASE 5, 6 ' turn blinking on (high intensity background)
+                                        IF __ANSIPrint_State.bgColor < 8 THEN __ANSIPrint_State.bgColor = __ANSIPrint_State.bgColor + 8
+                                        __ANSIPrint_State.isBlink = _TRUE
+                                        ANSIPrint_SetTextCanvasColor __ANSIPrint_State.bgColor, NOT __ANSIPrint_State.isInvert, _TRUE
+
+                                    CASE 7 ' enable reverse video
+                                        IF NOT __ANSIPrint_State.isInvert THEN
+                                            __ANSIPrint_State.isInvert = _TRUE
+                                            ANSIPrint_SetTextCanvasColor __ANSIPrint_State.fgColor, __ANSIPrint_State.isInvert, _TRUE
+                                            ANSIPrint_SetTextCanvasColor __ANSIPrint_State.bgColor, NOT __ANSIPrint_State.isInvert, _TRUE
+                                        END IF
+
+                                    CASE 25 ' turn blinking off
+                                        IF __ANSIPrint_State.bgColor > 7 THEN __ANSIPrint_State.bgColor = __ANSIPrint_State.bgColor - 8
+                                        __ANSIPrint_State.isBlink = _FALSE
+                                        ANSIPrint_SetTextCanvasColor __ANSIPrint_State.bgColor, NOT __ANSIPrint_State.isInvert, _TRUE
+
+                                    CASE 27 ' disable reverse video
+                                        IF __ANSIPrint_State.isInvert THEN
+                                            __ANSIPrint_State.isInvert = _FALSE
+                                            ANSIPrint_SetTextCanvasColor __ANSIPrint_State.fgColor, __ANSIPrint_State.isInvert, _TRUE
+                                            ANSIPrint_SetTextCanvasColor __ANSIPrint_State.bgColor, NOT __ANSIPrint_State.isInvert, _TRUE
+                                        END IF
+
+                                    CASE 30 TO 37 ' set foreground color
+                                        __ANSIPrint_State.fgColor = __ANSIPrint_Args(x) - 30
+                                        IF __ANSIPrint_State.isBold THEN __ANSIPrint_State.fgColor = __ANSIPrint_State.fgColor + 8
+                                        ANSIPrint_SetTextCanvasColor __ANSIPrint_State.fgColor, __ANSIPrint_State.isInvert, _TRUE
+
+                                    CASE 38 ' set 8-bit 256 or 24-bit RGB foreground color
+                                        z = __ANSIPrint_State.argIndex - x
+
+                                        IF __ANSIPrint_Args(x + 1) = 2 AND z >= 4 THEN ' 32bpp color with 5 arguments
+                                            __ANSIPrint_State.fgColor = _RGB32(__ANSIPrint_Args(x + 2) AND &HFF~&, __ANSIPrint_Args(x + 3) AND &HFF~&, __ANSIPrint_Args(x + 4) AND &HFF~&)
+                                            ANSIPrint_SetTextCanvasColor __ANSIPrint_State.fgColor, __ANSIPrint_State.isInvert, _FALSE
+
+                                            x = x + 4
+
+                                        ELSEIF __ANSIPrint_Args(x + 1) = 5 AND z >= 2 THEN ' 256 color with 3 arguments
+                                            __ANSIPrint_State.fgColor = __ANSIPrint_Args(x + 2)
+                                            ANSIPrint_SetTextCanvasColor __ANSIPrint_State.fgColor, __ANSIPrint_State.isInvert, _TRUE
+
+                                            x = x + 2
+
+                                        ELSE
+                                            ERROR _ERR_CANNOT_CONTINUE
+
+                                        END IF
+
+                                    CASE 39 ' set default foreground color
+                                        __ANSIPrint_State.fgColor = __ANSIPRINT_DEFAULT_FG_COLOR
+                                        ANSIPrint_SetTextCanvasColor __ANSIPrint_State.fgColor, __ANSIPrint_State.isInvert, _TRUE
+
+                                    CASE 40 TO 47 ' set background color
+                                        __ANSIPrint_State.bgColor = __ANSIPrint_Args(x) - 40
+                                        IF __ANSIPrint_State.isBlink THEN __ANSIPrint_State.bgColor = __ANSIPrint_State.bgColor + 8
+                                        ANSIPrint_SetTextCanvasColor __ANSIPrint_State.bgColor, NOT __ANSIPrint_State.isInvert, _TRUE
+
+                                    CASE 48 ' set 8-bit 256 or 24-bit RGB background color
+                                        z = __ANSIPrint_State.argIndex - x
+
+                                        IF __ANSIPrint_Args(x + 1) = 2 AND z >= 4 THEN ' 32bpp color with 5 arguments
+                                            __ANSIPrint_State.bgColor = _RGB32(__ANSIPrint_Args(x + 2) AND &HFF~&, __ANSIPrint_Args(x + 3) AND &HFF~&, __ANSIPrint_Args(x + 4) AND &HFF~&)
+                                            ANSIPrint_SetTextCanvasColor __ANSIPrint_State.bgColor, NOT __ANSIPrint_State.isInvert, _FALSE
+
+                                            x = x + 4
+
+                                        ELSEIF __ANSIPrint_Args(x + 1) = 5 AND z >= 2 THEN ' 256 color with 3 arguments
+                                            __ANSIPrint_State.bgColor = __ANSIPrint_Args(x + 2)
+                                            ANSIPrint_SetTextCanvasColor __ANSIPrint_State.bgColor, NOT __ANSIPrint_State.isInvert, _TRUE
+
+                                            x = x + 2
+
+                                        ELSE
+                                            ERROR _ERR_CANNOT_CONTINUE
+
+                                        END IF
+
+                                    CASE 49 ' set default background color
+                                        __ANSIPrint_State.bgColor = __ANSIPRINT_DEFAULT_BG_COLOR
+                                        ANSIPrint_SetTextCanvasColor __ANSIPrint_State.bgColor, NOT __ANSIPrint_State.isInvert, _TRUE
+
+                                    CASE 90 TO 97 ' set high intensity foreground color
+                                        __ANSIPrint_State.fgColor = 8 + __ANSIPrint_Args(x) - 90
+                                        ANSIPrint_SetTextCanvasColor __ANSIPrint_State.fgColor, __ANSIPrint_State.isInvert, _TRUE
+
+                                    CASE 100 TO 107 ' set high intensity background color
+                                        __ANSIPrint_State.bgColor = 8 + __ANSIPrint_Args(x) - 100
+                                        ANSIPrint_SetTextCanvasColor __ANSIPrint_State.bgColor, NOT __ANSIPrint_State.isInvert, _TRUE
+
+                                    CASE ELSE
+                                        ERROR _ERR_FEATURE_UNAVAILABLE
+
+                                END SELECT
+
+                                x = x + 1
+                            LOOP
+
+                        CASE __ANSIPRINT_ESC_CSI_SCP ' Save Current Cursor Position (SCO)
+                            IF __ANSIPrint_State.argIndex > 0 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            __ANSIPrint_State.posSCO.x = POS(0)
+                            __ANSIPrint_State.posSCO.y = CSRLIN
+
+                        CASE __ANSIPRINT_ESC_CSI_RCP ' Restore Saved Cursor Position (SCO)
+                            IF __ANSIPrint_State.argIndex > 0 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            LOCATE __ANSIPrint_State.posSCO.y, __ANSIPrint_State.posSCO.x
+
+                        CASE __ANSIPRINT_ESC_CSI_PABLODRAW_24BPP ' PabloDraw 24-bit ANSI sequences
+                            IF __ANSIPrint_State.argIndex <> 4 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            ANSIPrint_SetTextCanvasColor _RGB32(__ANSIPrint_Args(2) AND &HFF~&, __ANSIPrint_Args(3) AND &HFF~&, __ANSIPrint_Args(4) AND &HFF~&), __ANSIPrint_Args(1) = _FALSE, _FALSE
+
+                        CASE __ANSIPRINT_ESC_CSI_CUP, __ANSIPRINT_ESC_CSI_HVP ' Cursor position or Horizontal and vertical position
+                            IF __ANSIPrint_State.argIndex > 2 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            y = ANSIPrint_GetTextCanvasHeight
+                            IF __ANSIPrint_Args(1) < 1 THEN
+                                __ANSIPrint_Args(1) = 1
+                            ELSEIF __ANSIPrint_Args(1) > y THEN
+                                __ANSIPrint_Args(1) = y
+                            END IF
+
+                            x = ANSIPrint_GetTextCanvasWidth
+                            IF __ANSIPrint_Args(2) < 1 THEN
+                                __ANSIPrint_Args(2) = 1
+                            ELSEIF __ANSIPrint_Args(2) > x THEN
+                                __ANSIPrint_Args(2) = x
+                            END IF
+
+                            LOCATE __ANSIPrint_Args(1), __ANSIPrint_Args(2)
+
+                        CASE __ANSIPRINT_ESC_CSI_CUU ' Cursor up
+                            IF __ANSIPrint_State.argIndex > 1 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            IF __ANSIPrint_Args(1) < 1 THEN __ANSIPrint_Args(1) = 1
+                            y = CSRLIN - __ANSIPrint_Args(1)
+                            IF y < 1 THEN y = 1
+                            LOCATE y
+
+                        CASE __ANSIPRINT_ESC_CSI_CUD ' Cursor down
+                            IF __ANSIPrint_State.argIndex > 1 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            IF __ANSIPrint_Args(1) < 1 THEN __ANSIPrint_Args(1) = 1
+                            y = CSRLIN + __ANSIPrint_Args(1)
+                            z = ANSIPrint_GetTextCanvasHeight
+                            IF y > z THEN y = z
+                            LOCATE y
+
+                        CASE __ANSIPRINT_ESC_CSI_CUF ' Cursor forward
+                            IF __ANSIPrint_State.argIndex > 1 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            IF __ANSIPrint_Args(1) < 1 THEN __ANSIPrint_Args(1) = 1
+                            x = POS(0) + __ANSIPrint_Args(1)
+                            z = ANSIPrint_GetTextCanvasWidth
+                            IF x > z THEN x = z
+                            LOCATE , x
+
+                        CASE __ANSIPRINT_ESC_CSI_CUB ' Cursor back
+                            IF __ANSIPrint_State.argIndex > 1 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            IF __ANSIPrint_Args(1) < 1 THEN __ANSIPrint_Args(1) = 1
+                            x = POS(0) - __ANSIPrint_Args(1)
+                            IF x < 1 THEN x = 1
+                            LOCATE , x
+
+                        CASE __ANSIPRINT_ESC_CSI_CNL ' Cursor Next Line
+                            IF __ANSIPrint_State.argIndex > 1 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            IF __ANSIPrint_Args(1) < 1 THEN __ANSIPrint_Args(1) = 1
+                            y = CSRLIN + __ANSIPrint_Args(1)
+                            z = ANSIPrint_GetTextCanvasHeight
+                            IF y > z THEN y = z
+                            LOCATE y, 1
+
+                        CASE __ANSIPRINT_ESC_CSI_CPL ' Cursor Previous Line
+                            IF __ANSIPrint_State.argIndex > 1 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            IF __ANSIPrint_Args(1) < 1 THEN __ANSIPrint_Args(1) = 1
+                            y = CSRLIN - __ANSIPrint_Args(1)
+                            IF y < 1 THEN y = 1
+                            LOCATE y, 1
+
+                        CASE __ANSIPRINT_ESC_CSI_CHA ' Cursor Horizontal Absolute
+                            IF __ANSIPrint_State.argIndex > 1 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            x = ANSIPrint_GetTextCanvasWidth
+                            IF __ANSIPrint_Args(1) < 1 THEN
+                                __ANSIPrint_Args(1) = 1
+                            ELSEIF __ANSIPrint_Args(1) > x THEN
+                                __ANSIPrint_Args(1) = x
+                            END IF
+                            LOCATE , __ANSIPrint_Args(1)
+
+                        CASE __ANSIPRINT_ESC_CSI_VPA ' Vertical Line Position Absolute
+                            IF __ANSIPrint_State.argIndex > 1 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            y = ANSIPrint_GetTextCanvasHeight
+                            IF __ANSIPrint_Args(1) < 1 THEN
+                                __ANSIPrint_Args(1) = 1
+                            ELSEIF __ANSIPrint_Args(1) > y THEN
+                                __ANSIPrint_Args(1) = y
+                            END IF
+                            LOCATE __ANSIPrint_Args(1)
+
+                        CASE __ANSIPRINT_ESC_CSI_DECSCUSR ' Cursor Shape
+                            IF __ANSIPrint_State.argIndex > 1 THEN ERROR _ERR_CANNOT_CONTINUE
+
+                            SELECT CASE __ANSIPrint_Args(1)
+                                CASE 0, 3, 4 ' Default, blinking & steady underline cursor shape
+                                    LOCATE , , , 29, 31
+
+                                CASE 1, 2 ' Blinking & steady block cursor shape
+                                    LOCATE , , , 0, 31
+
+                                CASE 5, 6 ' Blinking & steady bar cursor shape (half-block fallback)
+                                    LOCATE , , , 16, 31
+
+                                CASE ELSE
+                                    ERROR _ERR_FEATURE_UNAVAILABLE
+
+                            END SELECT
+
+                        CASE ELSE
+                            ERROR _ERR_FEATURE_UNAVAILABLE
+
+                    END SELECT
+
+                    ' End of sequence
+                    __ANSIPrint_State.state = __ANSIPRINT_STATE_TEXT
+
+                CASE ELSE
+                    ERROR _ERR_FEATURE_UNAVAILABLE
+
+            END SELECT
+
+        CASE __ANSIPRINT_STATE_END ' end of stream reached
+            ANSIPrint_PrintCharacter = _FALSE
+            EXIT FUNCTION
+
+        CASE ELSE
+            ERROR _ERR_CANNOT_CONTINUE
+
+    END SELECT
+
+    __ANSIPrint_State.lastChar = character ' save the character
+END FUNCTION
+
+''' @brief Processes an ANSI string byte-by-byte until complete or EOF is encountered.
+''' @param text ANSI string to render.
+''' @return _TRUE if the full string was processed, _FALSE if EOF (SUB) stopped rendering early.
+FUNCTION ANSIPrint_PrintString (text AS STRING) AS _BYTE
+    ANSIPrint_PrintString = _TRUE
+
+    DIM i AS LONG
+    FOR i = 1 TO LEN(text)
+        IF NOT ANSIPrint_PrintCharacter(ASC(text, i)) THEN
+            ANSIPrint_PrintString = _FALSE ' signal end of stream
+            EXIT FUNCTION
+        END IF
+    NEXT i
+END FUNCTION
+
+''' @brief Resets the emulator, renders an ANSI string, and restores _CONTROLCHR and _PRINTMODE.
+''' @param ansiText ANSI string to render.
+SUB ANSIPrint_Print (ansiText AS STRING)
+    DIM printMode AS LONG
+    IF _PIXELSIZE <> 0 THEN printMode = _PRINTMODE
+
+    DIM controlChr AS LONG: controlChr = _CONTROLCHR
+
+    ANSIPrint_Reset
+
+    DIM ignored AS _BYTE: ignored = ANSIPrint_PrintString(ansiText)
+
+    ' Restore _CONTROLCHR
+    IF controlChr THEN
+        _CONTROLCHR OFF
+    ELSE
+        _CONTROLCHR ON
+    END IF
+
+    ' Restore _PRINTMODE when in graphics mode
+    IF _PIXELSIZE <> 0 THEN
+        SELECT CASE printMode
+            CASE 1
+                _PRINTMODE _KEEPBACKGROUND
+
+            CASE 2
+                _PRINTMODE _ONLYBACKGROUND
+
+            CASE ELSE
+                _PRINTMODE _FILLBACKGROUND
+        END SELECT
+    END IF
+END SUB
+
+''' @brief Sets the foreground or background color on the current text or graphics canvas.
+''' @param colorValue Palette index when isLegacy is _TRUE, or 32-bit RGB color otherwise.
+''' @param isBackground _TRUE to set the background color, _FALSE to set the foreground color.
+''' @param isLegacy _TRUE to resolve colorValue through the 256-color ANSI palette table.
+SUB ANSIPrint_SetTextCanvasColor (colorValue AS _UNSIGNED LONG, isBackground AS _BYTE, isLegacy AS _BYTE)
+    SHARED __ANSIPrint_ColorLUT() AS __ANSIPrint_ColorBGRA
+
+    DIM rgbColor AS _UNSIGNED LONG
+
+    ' Use _RGB to resolve the closest matching index for paletted modes, or 32-bit BGRA directly
+    IF isLegacy THEN
+        rgbColor = _RGB(__ANSIPrint_ColorLUT(colorValue).r, __ANSIPrint_ColorLUT(colorValue).g, __ANSIPrint_ColorLUT(colorValue).b)
+    ELSE
+        rgbColor = _RGB(_RED32(colorValue), _GREEN32(colorValue), _BLUE32(colorValue))
+    END IF
+
+    IF isBackground THEN
+        COLOR , rgbColor
+    ELSE
+        COLOR rgbColor
+    END IF
+END SUB
+
+''' @brief Returns the active canvas width in character columns.
+''' @return Width in character cells.
+FUNCTION ANSIPrint_GetTextCanvasWidth () AS LONG
+    IF _PIXELSIZE = 0 THEN
+        ANSIPrint_GetTextCanvasWidth = _WIDTH
+    ELSE
+        DIM fontW AS LONG: fontW = _FONTWIDTH
+        IF fontW = 0 THEN fontW = _PRINTWIDTH("W")
+        ANSIPrint_GetTextCanvasWidth = _WIDTH \ fontW
+    END IF
+END FUNCTION
+
+''' @brief Returns the active canvas height in character rows.
+''' @return Height in character cells.
+FUNCTION ANSIPrint_GetTextCanvasHeight () AS LONG
+    IF _PIXELSIZE = 0 THEN
+        ANSIPrint_GetTextCanvasHeight = _HEIGHT
+    ELSE
+        ANSIPrint_GetTextCanvasHeight = _HEIGHT \ _FONTHEIGHT
+    END IF
+END FUNCTION
+
+''' @brief Clears a rectangular character cell region without moving the cursor or changing colors.
+''' @param leftCol Left column (1-based).
+''' @param topRow Top row (1-based).
+''' @param rightCol Right column (1-based).
+''' @param bottomRow Bottom row (1-based).
+SUB ANSIPrint_ClearTextCanvasArea (leftCol AS LONG, topRow AS LONG, rightCol AS LONG, bottomRow AS LONG)
+    DIM cellWidth AS LONG: cellWidth = 1 + rightCol - leftCol
+
+    IF cellWidth > 0 _ANDALSO topRow <= bottomRow THEN
+        DIM savedFg AS _UNSIGNED LONG: savedFg = _DEFAULTCOLOR
+        DIM savedBg AS _UNSIGNED LONG: savedBg = _BACKGROUNDCOLOR
+        DIM savedX AS LONG: savedX = POS(0)
+        DIM savedY AS LONG: savedY = CSRLIN
+
+        COLOR _RGB(0, 0, 0), _RGB(0, 0, 0)
+
+        DIM blankLine AS STRING: blankLine = SPACE$(cellWidth)
+
+        DIM row AS LONG
+        FOR row = topRow TO bottomRow
+            LOCATE row, leftCol: PRINT blankLine;
+        NEXT row
+
+        COLOR savedFg, savedBg
+        LOCATE savedY, savedX
+    END IF
+END SUB

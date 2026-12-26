@@ -1,0 +1,341 @@
+'-----------------------------------------------------------------------------------------------------------------------
+' PSF1 (PC Screen Font v1) VGA Font Library
+' Copyright (c) 2026 Samuel Gomes
+'-----------------------------------------------------------------------------------------------------------------------
+
+$INCLUDEONCE
+
+'$INCLUDE:'PSF1.bi'
+'$INCLUDE:'File.bi'
+
+DIM __PSF1_CurrentFont AS PSF1 ' the active font
+
+''' @brief Draws a single character at the specified pixel coordinates using the active font.
+''' @param codePoint Character code point (0 to 255).
+''' @param x Left pixel coordinate.
+''' @param y Top pixel coordinate.
+SUB PSF1_DrawCharacter (codePoint AS _UNSIGNED _BYTE, x AS LONG, y AS LONG)
+    $CHECKING:OFF
+    SHARED __PSF1_CurrentFont AS PSF1
+    DIM AS LONG row, rightX, topY, pattern, bgColor, printMode
+
+    rightX = x + __PSF1_CurrentFont.fontSize.x - 1 ' calculate right just once
+
+    bgColor = _BACKGROUNDCOLOR
+    printMode = _PRINTMODE
+
+    ' Go through the scan line one at a time
+    FOR row = 1 TO __PSF1_CurrentFont.fontSize.y
+        ' Get the scan line and prepare it
+        pattern = ASC(__PSF1_CurrentFont.bitmap, __PSF1_CurrentFont.fontSize.y * codePoint + row)
+        pattern = 256 * (pattern + (256 * (pattern > 127)))
+        ' Draw the line
+        topY = y + row - 1
+        SELECT CASE printMode
+            CASE 1
+                LINE (x, topY)-(rightX, topY), , , pattern
+            CASE 2
+                LINE (x, topY)-(rightX, topY), , , NOT pattern
+            CASE ELSE
+                LINE (x, topY)-(rightX, topY), bgColor
+                LINE (x, topY)-(rightX, topY), , , pattern
+        END SELECT
+    NEXT row
+    $CHECKING:ON
+END SUB
+
+''' @brief Draws a string at the specified pixel coordinates using the active font.
+''' @param text String to render.
+''' @param x Left pixel coordinate.
+''' @param y Top pixel coordinate.
+SUB PSF1_DrawString (text AS STRING, x AS LONG, y AS LONG)
+    $CHECKING:OFF
+    SHARED __PSF1_CurrentFont AS PSF1
+    DIM AS LONG row, leftX, rightX, topY, pattern, charIdx, bgColor, printMode, codePoint, textLen
+
+    bgColor = _BACKGROUNDCOLOR
+    printMode = _PRINTMODE
+    textLen = LEN(text)
+
+    ' Iterate through the whole text
+    FOR charIdx = 1 TO textLen
+        codePoint = ASC(text, charIdx) ' find the character to draw
+        leftX = x + (charIdx - 1) * __PSF1_CurrentFont.fontSize.x ' calculate starting x position for this character
+        rightX = leftX + __PSF1_CurrentFont.fontSize.x - 1 ' calculate right
+        ' Next go through each scan line and draw those
+        FOR row = 1 TO __PSF1_CurrentFont.fontSize.y
+            ' Get the scan line and prepare it
+            pattern = ASC(__PSF1_CurrentFont.bitmap, __PSF1_CurrentFont.fontSize.y * codePoint + row)
+            pattern = 256 * (pattern + (256 * (pattern > 127)))
+            ' Draw the scan line
+            topY = y + row - 1
+            SELECT CASE printMode
+                CASE 1
+                    LINE (leftX, topY)-(rightX, topY), , , pattern
+                CASE 2
+                    LINE (leftX, topY)-(rightX, topY), , , NOT pattern
+                CASE ELSE
+                    LINE (leftX, topY)-(rightX, topY), bgColor
+                    LINE (leftX, topY)-(rightX, topY), , , pattern
+            END SELECT
+        NEXT row
+    NEXT charIdx
+    $CHECKING:ON
+END SUB
+
+''' @brief Returns the active font glyph width in pixels.
+''' @return Active font width in pixels.
+FUNCTION PSF1_GetFontWidth () AS _UNSIGNED _BYTE
+    $CHECKING:OFF
+    SHARED __PSF1_CurrentFont AS PSF1
+    PSF1_GetFontWidth = __PSF1_CurrentFont.fontSize.x
+    $CHECKING:ON
+END FUNCTION
+
+''' @brief Returns the active font glyph height in pixels.
+''' @return Active font height in pixels.
+FUNCTION PSF1_GetFontHeight () AS _UNSIGNED _BYTE
+    $CHECKING:OFF
+    SHARED __PSF1_CurrentFont AS PSF1
+    PSF1_GetFontHeight = __PSF1_CurrentFont.fontSize.y
+    $CHECKING:ON
+END FUNCTION
+
+''' @brief Returns the rendered pixel width of a string in the active font.
+''' @param text String to measure.
+''' @return Rendered width in pixels.
+FUNCTION PSF1_GetDrawStringWidth (text AS STRING) AS LONG
+    $CHECKING:OFF
+    SHARED __PSF1_CurrentFont AS PSF1
+    PSF1_GetDrawStringWidth = LEN(text) * __PSF1_CurrentFont.fontSize.x
+    $CHECKING:ON
+END FUNCTION
+
+''' @brief Replaces the active font with the provided PSF1 font.
+''' @param fontData Font data to make active.
+SUB PSF1_SetCurrentFont (fontData AS PSF1)
+    $CHECKING:OFF
+    SHARED __PSF1_CurrentFont AS PSF1
+    __PSF1_CurrentFont = fontData
+    $CHECKING:ON
+END SUB
+
+''' @brief Loads a PSF1 font from an in-memory buffer.
+''' @param buffer Raw PSF1 file contents.
+''' @param fontData Receives the decoded PSF1 font.
+''' @return _TRUE if loaded successfully, otherwise _FALSE.
+''' @note Ignores the PSF1 mode byte. Sets the active font if none is currently loaded.
+FUNCTION PSF1_LoadFontFromMemory (buffer AS STRING, fontData AS PSF1) AS _BYTE
+    SHARED __PSF1_CurrentFont AS PSF1
+
+    ' Check if we at least have a header
+    IF LEN(buffer) < 5 THEN EXIT FUNCTION ' header is 4 bytes
+
+    ' Check font magic id
+    IF ASC(buffer, 1) <> PSF1_MAGIC0 _ORELSE ASC(buffer, 2) <> PSF1_MAGIC1 THEN EXIT FUNCTION
+
+    ' Skip mode and read the height
+    DIM glyphHeight AS LONG: glyphHeight = ASC(buffer, 4)
+
+    ' Check font height
+    IF glyphHeight = 0 THEN EXIT FUNCTION
+
+    fontData.fontSize.x = PSF1_FONT_WIDTH ' the width is always 8 for PSF1
+    fontData.fontSize.y = glyphHeight ' change the font height
+    fontData.bitmap = MID$(buffer, 5, 256 * glyphHeight) ' the bitmap data
+
+    ' Set this as the default font if nothing is loaded
+    IF __PSF1_CurrentFont.fontSize.x = 0 _ORELSE __PSF1_CurrentFont.fontSize.y = 0 _ORELSE LEN(__PSF1_CurrentFont.bitmap) = 0 THEN
+        __PSF1_CurrentFont = fontData
+    END IF
+
+    PSF1_LoadFontFromMemory = _TRUE
+END FUNCTION
+
+''' @brief Loads a PSF1 font from disk or URL.
+''' @param fileName Path or URL of the PSF1 font file.
+''' @param fontData Receives the decoded PSF1 font.
+''' @return _TRUE if loaded successfully, otherwise _FALSE.
+FUNCTION PSF1_LoadFontFromFile (fileName AS STRING, fontData AS PSF1) AS _BYTE
+    PSF1_LoadFontFromFile = PSF1_LoadFontFromMemory(File_Load(fileName), fontData)
+END FUNCTION
+
+''' @brief Changes the active font height and resets all glyphs to built-in defaults.
+''' @param fontHeight New glyph height in pixels.
+SUB PSF1_SetFontHeight (fontHeight AS _UNSIGNED _BYTE)
+    SHARED __PSF1_CurrentFont AS PSF1
+
+    __PSF1_CurrentFont.fontSize.x = PSF1_FONT_WIDTH ' the width is always 8 for PSF1
+    __PSF1_CurrentFont.fontSize.y = fontHeight ' change the font height
+    __PSF1_CurrentFont.bitmap = STRING$(256 * __PSF1_CurrentFont.fontSize.y, _ASC_NUL) ' allocate bitmap buffer
+
+    ' Load default glyphs
+    DIM i AS LONG
+    FOR i = 0 TO 255
+        PSF1_SetGlyphDefaultBitmap i
+    NEXT i
+END SUB
+
+''' @brief Returns the raw scanline bitmap of a single glyph in the active font.
+''' @param codePoint Character code point (0 to 255).
+''' @return Glyph bitmap string of length PSF1_GetFontHeight.
+FUNCTION PSF1_GetGlyphBitmap (codePoint AS _UNSIGNED _BYTE) AS STRING
+    SHARED __PSF1_CurrentFont AS PSF1
+
+    PSF1_GetGlyphBitmap = MID$(__PSF1_CurrentFont.bitmap, 1 + __PSF1_CurrentFont.fontSize.y * codePoint, __PSF1_CurrentFont.fontSize.y)
+END FUNCTION
+
+''' @brief Returns the complete glyph bitmap buffer for the active font.
+''' @return Bitmap string covering all 256 glyphs.
+FUNCTION PSF1_GetFont () AS STRING
+    SHARED __PSF1_CurrentFont AS PSF1
+
+    PSF1_GetFont = __PSF1_CurrentFont.bitmap
+END FUNCTION
+
+''' @brief Replaces the raw scanline bitmap of a single glyph in the active font.
+''' @param codePoint Character code point (0 to 255).
+''' @param glyphBitmap Glyph bitmap string matching the active font height.
+SUB PSF1_SetGlyphBitmap (codePoint AS _UNSIGNED _BYTE, glyphBitmap AS STRING)
+    SHARED __PSF1_CurrentFont AS PSF1
+
+    MID$(__PSF1_CurrentFont.bitmap, 1 + __PSF1_CurrentFont.fontSize.y * codePoint, __PSF1_CurrentFont.fontSize.y) = glyphBitmap
+END SUB
+
+''' @brief Replaces the active font bitmap from raw 256-glyph data.
+''' @param buffer Raw glyph bitmap buffer whose length is a nonzero multiple of 256.
+''' @return _TRUE if applied successfully, otherwise _FALSE.
+FUNCTION PSF1_SetFont (buffer AS STRING) AS _BYTE
+    SHARED __PSF1_CurrentFont AS PSF1
+
+    DIM bufferLen AS LONG: bufferLen = LEN(buffer)
+
+    ' Check some absurd cases
+    IF bufferLen = 0 _ORELSE bufferLen MOD 256 <> 0 THEN EXIT FUNCTION
+
+    ' Copy contents from the buffer
+    __PSF1_CurrentFont.bitmap = buffer
+
+    ' Adjust the font height
+    __PSF1_CurrentFont.fontSize.y = bufferLen \ 256
+    __PSF1_CurrentFont.fontSize.x = PSF1_FONT_WIDTH ' just in case this was not set
+
+    PSF1_SetFont = _TRUE
+END FUNCTION
+
+''' @brief Copies QB64-PE's matching built-in glyph bitmap into the active font.
+''' @param codePoint Character code point (0 to 255).
+SUB PSF1_SetGlyphDefaultBitmap (codePoint AS _UNSIGNED _BYTE)
+    SHARED __PSF1_CurrentFont AS PSF1
+
+    DIM imageHandle AS LONG: imageHandle = _NEWIMAGE(_FONTWIDTH, _FONTHEIGHT, 256)
+    IF imageHandle >= -1 THEN EXIT SUB ' leave if we failed to allocate the image
+
+    DIM oldDest AS LONG: oldDest = _DEST ' save dest
+    _DEST imageHandle ' set imageHandle as dest
+
+    DIM oldFont AS LONG: oldFont = _FONT ' save the current font
+
+    ' Select the best builtin font to use
+    SELECT CASE __PSF1_CurrentFont.fontSize.y
+        CASE IS > 15
+            _FONT 16
+
+        CASE IS > 13
+            _FONT 14
+
+        CASE ELSE
+            _FONT 8
+    END SELECT
+
+    _PRINTSTRING (0, 0), CHR$(codePoint) ' render the glyph to our image
+
+    ' Find the starting x, y on the font bitmap where we should start to render
+    DIM startX AS LONG: startX = __PSF1_CurrentFont.fontSize.x \ 2 - _FONTWIDTH \ 2
+    DIM startY AS LONG: startY = __PSF1_CurrentFont.fontSize.y \ 2 - _FONTHEIGHT \ 2
+
+    DIM oldSource AS LONG: oldSource = _SOURCE ' save the old source
+    _SOURCE imageHandle ' change source to imageHandle
+
+    ' Copy the QB64 glyph
+    DIM AS LONG x, y, w, h
+    w = _FONTWIDTH
+    h = _FONTHEIGHT
+
+    y = 0
+    WHILE y < h
+        x = 0
+        WHILE x < w
+            PSF1_SetGlyphPixel codePoint, startX + x, startY + y, POINT(x, y) <> 0
+            x = x + 1
+        WEND
+        y = y + 1
+    WEND
+
+    _SOURCE oldSource ' restore source
+    _FONT oldFont ' restore font
+    _DEST oldDest
+    _FREEIMAGE imageHandle ' free imageHandle
+END SUB
+
+''' @brief Reads a single pixel bit from a glyph in the active font.
+''' @param codePoint Character code point (0 to 255).
+''' @param x Pixel column (0 to width - 1).
+''' @param y Pixel row (0 to height - 1).
+''' @return _TRUE if the pixel is set, otherwise _FALSE.
+FUNCTION PSF1_GetGlyphPixel (codePoint AS _UNSIGNED _BYTE, x AS LONG, y AS LONG) AS _BYTE
+    SHARED __PSF1_CurrentFont AS PSF1
+
+    IF x < 0 _ORELSE x >= __PSF1_CurrentFont.fontSize.x _ORELSE y < 0 _ORELSE y >= __PSF1_CurrentFont.fontSize.y THEN EXIT FUNCTION
+
+    PSF1_GetGlyphPixel = _READBIT(ASC(__PSF1_CurrentFont.bitmap, __PSF1_CurrentFont.fontSize.y * codePoint + y + 1), __PSF1_CurrentFont.fontSize.x - x - 1)
+END FUNCTION
+
+''' @brief Sets or clears a single pixel bit in a glyph of the active font.
+''' @param codePoint Character code point (0 to 255).
+''' @param x Pixel column (0 to width - 1).
+''' @param y Pixel row (0 to height - 1).
+''' @param isSet _TRUE to set the pixel, _FALSE to clear it.
+SUB PSF1_SetGlyphPixel (codePoint AS _UNSIGNED _BYTE, x AS LONG, y AS LONG, isSet AS _BYTE)
+    SHARED __PSF1_CurrentFont AS PSF1
+
+    IF x < 0 _ORELSE x >= __PSF1_CurrentFont.fontSize.x _ORELSE y < 0 _ORELSE y >= __PSF1_CurrentFont.fontSize.y THEN EXIT SUB
+
+    IF isSet THEN
+        ASC(__PSF1_CurrentFont.bitmap, __PSF1_CurrentFont.fontSize.y * codePoint + y + 1) = _SETBIT(ASC(__PSF1_CurrentFont.bitmap, __PSF1_CurrentFont.fontSize.y * codePoint + y + 1), __PSF1_CurrentFont.fontSize.x - x - 1)
+    ELSE
+        ASC(__PSF1_CurrentFont.bitmap, __PSF1_CurrentFont.fontSize.y * codePoint + y + 1) = _RESETBIT(ASC(__PSF1_CurrentFont.bitmap, __PSF1_CurrentFont.fontSize.y * codePoint + y + 1), __PSF1_CurrentFont.fontSize.x - x - 1)
+    END IF
+END SUB
+
+''' @brief Saves the active font to disk in PSF1 format.
+''' @param fileName Destination file path. Existing files are overwritten.
+''' @return _TRUE if saved successfully, otherwise _FALSE.
+''' @note Writes mode byte 0. Caller is responsible for confirming overwrites.
+FUNCTION PSF1_SaveFont (fileName AS STRING) AS _BYTE
+    SHARED __PSF1_CurrentFont AS PSF1
+
+    IF __PSF1_CurrentFont.fontSize.x > 0 _ANDALSO __PSF1_CurrentFont.fontSize.y > 0 _ANDALSO LEN(__PSF1_CurrentFont.bitmap) = 256 * __PSF1_CurrentFont.fontSize.y THEN
+        ' Open the file for writing
+        DIM fileHandle AS LONG: fileHandle = FREEFILE
+        OPEN fileName FOR BINARY ACCESS WRITE AS fileHandle
+
+        ' Write font id
+        DIM buffer AS STRING: buffer = CHR$(PSF1_MAGIC0) + CHR$(PSF1_MAGIC1)
+        PUT fileHandle, , buffer
+
+        ' Write mode as zero
+        buffer = CHR$(_ASC_NUL)
+        PUT fileHandle, , buffer
+
+        ' Write font height
+        buffer = CHR$(__PSF1_CurrentFont.fontSize.y)
+        PUT fileHandle, , buffer
+
+        PUT fileHandle, , __PSF1_CurrentFont.bitmap ' write the font data
+
+        CLOSE fileHandle
+
+        PSF1_SaveFont = _TRUE
+    END IF
+END FUNCTION

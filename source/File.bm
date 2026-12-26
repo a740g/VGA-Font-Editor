@@ -22,13 +22,13 @@ END TYPE
 DIM __File AS __FileState
 
 ''' @brief Loads a file from disk or from a URL into memory.
-''' @param PathOrURL The local file path or URL to load.
+''' @param pathOrURL The local file path or URL to load.
 ''' @return The loaded file content as a string, or empty string on failure.
-FUNCTION File_Load (PathOrURL AS STRING) AS STRING
-    IF LEN(Pathname_GetDriveOrScheme(PathOrURL)) > 2 THEN
-        File_Load = File_LoadFromURL(PathOrURL)
+FUNCTION File_Load (pathOrURL AS STRING) AS STRING
+    IF LEN(Pathname_GetDriveOrScheme(pathOrURL)) > 2 THEN
+        File_Load = File_LoadFromURL(pathOrURL)
     ELSE
-        File_Load = File_LoadFromDisk(PathOrURL)
+        File_Load = File_LoadFromDisk(pathOrURL)
     END IF
 END FUNCTION
 

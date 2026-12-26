@@ -184,7 +184,7 @@ CONST INPUT_GAMEPAD_AXIS_RY& = 4&
 CONST INPUT_GAMEPAD_AXIS_DEADZONE_DEFAULT# = 0.20#
 
 ''' @brief Updates input manager internals, polling keyboard, mouse, gamepads, and window events.
-''' Run this once per frame in the main application loop.
+''' @note Run this once per frame in the main application loop.
 DECLARE SUB Input_Update ()
 
 ''' @brief Alias of Input_Update for compatibility with GlyphUI code.

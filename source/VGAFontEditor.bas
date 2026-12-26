@@ -25,90 +25,107 @@ $RESIZE:SMOOTH
 
 $COLOR:32
 
-'$INCLUDE:'Math.bi'
-'$INCLUDE:'Vector2f.bm'
+'$INCLUDE:'ANSIPrint.bm'
+'$INCLUDE:'Asc.bm'
 '$INCLUDE:'Bounds2f.bm'
-'$INCLUDE:'String.bi'
-'$INCLUDE:'Pathname.bm'
 '$INCLUDE:'File.bm'
 '$INCLUDE:'Input.bm'
-'$INCLUDE:'ANSIPrint.bi'
-'$INCLUDE:'VGAFont.bi'
-'$include:'TUI.bm'
+'$INCLUDE:'Math.bm'
+'$INCLUDE:'Pathname.bm'
+'$INCLUDE:'PSF1.bm'
+'$INCLUDE:'String.bm'
+'$INCLUDE:'Time.bm'
+'$INCLUDE:'TUI.bm'
+'$INCLUDE:'Vector2f.bm'
 
-CONST APP_NAME = "VGA Font Editor"
+CONST __APP_NAME = "VGA Font Editor"
+
 ' Program events
-CONST EVENT_NONE = 0
-CONST EVENT_QUIT = 1
-CONST EVENT_COMMAND = 2
-CONST EVENT_NEW = 3
-CONST EVENT_LOAD = 4
-CONST EVENT_CHOOSE = 5
-CONST EVENT_EDIT = 6
-CONST EVENT_PREVIEW = 7
-CONST EVENT_SAVE = 8
-CONST EVENT_IMPORT = 9
+CONST __APP_EVENT_NONE%% = 0%%
+CONST __APP_EVENT_QUIT%% = 1%%
+CONST __APP_EVENT_COMMAND%% = 2%%
+CONST __APP_EVENT_NEW%% = 3%%
+CONST __APP_EVENT_LOAD%% = 4%%
+CONST __APP_EVENT_CHOOSE%% = 5%%
+CONST __APP_EVENT_EDIT%% = 6%%
+CONST __APP_EVENT_PREVIEW%% = 7%%
+CONST __APP_EVENT_SAVE%% = 8%%
+CONST __APP_EVENT_IMPORT%% = 9%%
+
 ' Font metric limits
-CONST FONT_HEIGHT_MIN = 8
-CONST FONT_HEIGHT_MAX = 32
+CONST __APP_FONT_HEIGHT_MIN& = 8&
+CONST __APP_FONT_HEIGHT_MAX& = 32&
+
 ' Screen properties
-CONST SCREEN_WIDTH = 640
-CONST SCREEN_HEIGHT = 480
-' FPS
-CONST UPDATES_PER_SECOND = 60
-' Blinky stuff
-CONST BLINK_TICKS = 300
+CONST __APP_SCREEN_WIDTH& = 640&
+CONST __APP_SCREEN_HEIGHT& = 480&
 
-DIM SHARED sFontFile AS STRING ' the name of the font file we are viewing / editing
-DIM SHARED ubFontCharacter AS _UNSIGNED _BYTE ' the glyph we are editing
-DIM SHARED bFontChanged AS _BYTE ' has the font changed?
-DIM SHARED sClipboard AS STRING ' our clipboard that holds a single glyph
+' Frame rate
+CONST __APP_UPDATES_PER_SECOND& = 60&
 
-CHDIR _STARTDIR$ ' change to the directory specifed by the environment
+' Selector blink interval in milliseconds
+CONST __APP_BLINK_MS~&& = 300~&&
 
-SCREEN _NEWIMAGE(SCREEN_WIDTH, SCREEN_HEIGHT, 32) ' switch to graphics mode
-_ALLOWFULLSCREEN _SQUAREPIXELS , _SMOOTH ' allow the program window to run fullscreen with Alt+Enter
+TYPE __App_Vector3f
+    x AS SINGLE
+    y AS SINGLE
+    z AS SINGLE
+END TYPE
+
+TYPE __App_StateData
+    fontFile AS STRING ' font file path currently open
+    fontCharacter AS _UNSIGNED _BYTE ' glyph currently being edited
+    fontChanged AS _BYTE ' whether the active font has unsaved changes
+    glyphClipboard AS STRING ' clipboard holding a single glyph bitmap
+END TYPE
+
+DIM __App_State AS __App_StateData
+
+CHDIR _STARTDIR$ ' change to the directory specified by the environment
+
+SCREEN _NEWIMAGE(__APP_SCREEN_WIDTH, __APP_SCREEN_HEIGHT, 32) ' switch to graphics mode
+_ALLOWFULLSCREEN _SQUAREPIXELS , _SMOOTH ' allow fullscreen with Alt+Enter
 _CONTROLCHR OFF ' turn off control characters
-SetWindowTitle ' set app title
+__App_SetWindowTitle ' set app title
 
 RANDOMIZE TIMER ' seed randomizer
 
-DIM event AS _BYTE: event = EVENT_COMMAND ' default's to command line event on program entry
+DIM nextEvent AS _BYTE: nextEvent = __APP_EVENT_COMMAND ' start with command-line handling
 
 ' Event loop
 DO
-    SELECT CASE event
-        CASE EVENT_COMMAND
-            event = OnCommandLine
+    SELECT CASE nextEvent
+        CASE __APP_EVENT_COMMAND
+            nextEvent = __App_OnCommandLine
 
-        CASE EVENT_NEW
-            event = OnNewFont
+        CASE __APP_EVENT_NEW
+            nextEvent = __App_OnNewFont
 
-        CASE EVENT_IMPORT
-            event = OnImportAtlas
+        CASE __APP_EVENT_IMPORT
+            nextEvent = __App_OnImportAtlas
 
-        CASE EVENT_LOAD
-            event = OnLoadFont
+        CASE __APP_EVENT_LOAD
+            nextEvent = __App_OnLoadFont
 
-        CASE EVENT_SAVE
-            event = OnSaveFont
+        CASE __APP_EVENT_SAVE
+            nextEvent = __App_OnSaveFont
 
-        CASE EVENT_CHOOSE
-            event = OnChooseCharacter
+        CASE __APP_EVENT_CHOOSE
+            nextEvent = __App_OnChooseCharacter
 
-        CASE EVENT_EDIT
-            event = OnEditCharacter
+        CASE __APP_EVENT_EDIT
+            nextEvent = __App_OnEditCharacter
 
-        CASE EVENT_PREVIEW
-            event = OnShowPreview
+        CASE __APP_EVENT_PREVIEW
+            nextEvent = __App_OnShowPreview
 
-        CASE EVENT_QUIT
-            IF bFontChanged THEN
-                ' Attempt to save the changes
-                event = OnSaveFont
+        CASE __APP_EVENT_QUIT
+            IF __App_State.fontChanged THEN
+                ' Attempt to save pending changes
+                nextEvent = __App_OnSaveFont
 
-                ' Check the user really wants to quit
-                IF _MESSAGEBOX(APP_NAME, "Are you sure you want to quit?", "yesno", "question") = 1 THEN
+                ' Confirm quit
+                IF _MESSAGEBOX(__APP_NAME, "Are you sure you want to quit?", "yesno", "question") = 1 THEN
                     EXIT DO
                 END IF
             ELSE
@@ -116,14 +133,16 @@ DO
             END IF
 
         CASE ELSE
-            event = OnWelcomeScreen
+            nextEvent = __App_RunWelcomeScreen
     END SELECT
 LOOP
 
 SYSTEM
 
-FUNCTION OnWelcomeScreen%%
-    CONST DATA_VGA_FONT_EDITOR_LOGO_3_ANS_3737 = _
+''' @brief Displays the animated welcome screen and menu until the user selects an action.
+''' @return Next program event code.
+FUNCTION __App_RunWelcomeScreen () AS _BYTE
+    CONST __APP_LOGO_DATA = _
         "eJyVV91t4zAMfi/QCfKi28Cpk/Yho2SAAgd4N0fr0LZWOYmk+CPZMU4BKomkyI9/knt5DtPnR7BjvjzH" + _
         "4XH7mWJe/DxuwxT+Z/THnX7Lvj7GPEcAuDzFSiFnNiA1n4ZMW/IqS0IdyFhUKSC/cGIsqk4woJFJDpEZ" + _
         "D6HlMgRwg2CYg/5kPfv5YUXEyXGctiwwqqsr8joiVAKpSzgaIuvVs3K8WkeTX1ONNSNw22vH3THS0XaR" + _
@@ -138,34 +157,29 @@ FUNCTION OnWelcomeScreen%%
         "zyGEpqxU9CAIZDsCoSvZiJiTF3/SVw1BXq4QeRXn2lBsBDtF2yPOvaGKYzF9Cfwe53yGQEvKLGhgIdkN" + _
         "F40a00KFtG9Uy940UpBOKrsFI99AAC5q7uq+Z41H9uaKr1d1H2+/18s7Dnqu7uU9Tj72kfFgZQP/kBTl" + _
         "cTRjr5G6DnozIv+79A8QGpjU"
-    CONST SIZE_VGA_FONT_EDITOR_LOGO_3_ANS_3737& = 3737&
+    CONST __APP_LOGO_SIZE& = 3737&
+    CONST __APP_STAR_COUNT& = 1024&
+    CONST __APP_SCREEN_HALF_WIDTH! = __APP_SCREEN_WIDTH / 2!
+    CONST __APP_SCREEN_HALF_HEIGHT! = __APP_SCREEN_HEIGHT / 2!
 
-    TYPE Vector3f
-        x AS SINGLE
-        y AS SINGLE
-        z AS SINGLE
-    END TYPE
-
-    ' Save the current destination
+    ' Save the current destination and print mode
     DIM oldDest AS LONG: oldDest = _DEST
+    DIM oldPrintMode AS LONG: oldPrintMode = _PRINTMODE
 
-    ' Save the old print mode
-    DIM oldPM AS LONG: oldPM = _PRINTMODE
+    ' Allocate some extra height to avoid scrolling while rendering ANSI art
+    DIM canvasImg AS LONG: canvasImg = _NEWIMAGE(80 * PSF1_FONT_WIDTH, 31 * 16, 32)
 
-    ' Now create a new image
-    DIM img AS LONG: img = _NEWIMAGE(80 * PSF1_FONT_WIDTH, 31 * 16, 32) ' we'll allocate some extra height to avoid any scrolling
-
-    ' Change destination and render the ANSI art
-    _DEST img
-    ANSI_Print _INFLATE$(_BASE64DECODE$(DATA_VGA_FONT_EDITOR_LOGO_3_ANS_3737), SIZE_VGA_FONT_EDITOR_LOGO_3_ANS_3737&)
+    ' Render the ANSI logo
+    _DEST canvasImg
+    ANSIPrint_Print _INFLATE$(_BASE64DECODE$(__APP_LOGO_DATA), __APP_LOGO_SIZE)
 
     ' Capture rendered image to another image
-    DIM imgANSI AS LONG: imgANSI = _NEWIMAGE(80 * PSF1_FONT_WIDTH, 30 * 16, 32)
-    _PUTIMAGE (0, 0), img, imgANSI ' any excess height will simply get clipped
-    _CLEARCOLOR Black, imgANSI ' set all black pixels to be transparent
+    DIM ansiImg AS LONG: ansiImg = _NEWIMAGE(80 * PSF1_FONT_WIDTH, 30 * 16, 32)
+    _PUTIMAGE (0, 0), canvasImg, ansiImg ' excess height gets clipped
+    _CLEARCOLOR Black, ansiImg ' treat black pixels as transparent
 
     ' Render the menu
-    CLS , _RGBA32(255, 255, 255, 102) ' clear the image to a translucent white
+    CLS , _RGBA32(255, 255, 255, 102) ' translucent white background
     _PRINTMODE _KEEPBACKGROUND
     COLOR , Black
     COLOR Lime: PRINT "F1";: COLOR LightGray: PRINT " ............";: COLOR Yellow: PRINT " LOAD"
@@ -174,12 +188,12 @@ FUNCTION OnWelcomeScreen%%
     COLOR Lime: PRINT "ENTER";: COLOR LightGray: PRINT " .......";: COLOR Yellow: PRINT " CHOOSE"
     COLOR Lime: PRINT "ESC";: COLOR LightGray: PRINT " ...........";: COLOR Yellow: PRINT " QUIT"
 
-    ' Capture the rendered image
-    DIM imgMenu AS LONG: imgMenu = _NEWIMAGE(20 * PSF1_FONT_WIDTH, 5 * 16, 32)
-    _PUTIMAGE (0, 0), img, imgMenu ' all excess stuff will get clipped
+    ' Capture the rendered menu image
+    DIM menuImg AS LONG: menuImg = _NEWIMAGE(20 * PSF1_FONT_WIDTH, 5 * 16, 32)
+    _PUTIMAGE (0, 0), canvasImg, menuImg ' excess height gets clipped
 
-    ' Do some cleanup
-    SELECT CASE oldPM
+    ' Restore print mode and destination
+    SELECT CASE oldPrintMode
         CASE 1
             _PRINTMODE _KEEPBACKGROUND
         CASE 2
@@ -188,333 +202,323 @@ FUNCTION OnWelcomeScreen%%
             _PRINTMODE _FILLBACKGROUND
     END SELECT
     _DEST oldDest
-    _FREEIMAGE img
+    _FREEIMAGE canvasImg
 
-    CONST STAR_COUNT = 1024 ' the maximum stars that we can show
-    DIM starP(1 TO STAR_COUNT) AS Vector3f
-    DIM starC(1 TO STAR_COUNT) AS _UNSIGNED LONG
-    DIM starA(1 TO STAR_COUNT) AS SINGLE
-    DIM AS LONG i, k
-    DIM e AS _BYTE
+    DIM starPos(1 TO __APP_STAR_COUNT) AS __App_Vector3f
+    DIM starColor(1 TO __APP_STAR_COUNT) AS _UNSIGNED LONG
+    DIM starAngle(1 TO __APP_STAR_COUNT) AS SINGLE
+    DIM AS LONG i, keyCode
+    DIM nextEvent AS _BYTE
 
-    FOR i = 1 TO STAR_COUNT
-        starP(i).x = -1! ' this will let the below logic to kick-in
-    NEXT
-
-    ' No need to calculate this again and again
-    CONST SCREEN_HALF_WIDTH = SCREEN_WIDTH / 2
-    CONST SCREEN_HALF_HEIGHT = SCREEN_HEIGHT / 2
+    FOR i = 1 TO __APP_STAR_COUNT
+        starPos(i).x = -1! ' triggers initialization on first frame
+    NEXT i
 
     DO
-        CLS , Black ' clear the page
+        CLS , Black
 
-        FOR i = 1 TO STAR_COUNT
-            IF starP(i).x < 0 _ORELSE starP(i).x >= SCREEN_WIDTH _ORELSE starP(i).y < 0 _ORELSE starP(i).y >= SCREEN_HEIGHT THEN
-                starP(i).x = Math_GetRandomBetween(0, SCREEN_WIDTH - 1)
-                starP(i).y = Math_GetRandomBetween(0, SCREEN_HEIGHT - 1)
-                starP(i).z = 4096!
-                starC(i) = _RGB32(Math_GetRandomBetween(64, 255), Math_GetRandomBetween(64, 255), Math_GetRandomBetween(64, 255))
+        FOR i = 1 TO __APP_STAR_COUNT
+            IF starPos(i).x < 0 _ORELSE starPos(i).x >= __APP_SCREEN_WIDTH _ORELSE starPos(i).y < 0 _ORELSE starPos(i).y >= __APP_SCREEN_HEIGHT THEN
+                starPos(i).x = Math_GetRandomBetween(0, __APP_SCREEN_WIDTH - 1)
+                starPos(i).y = Math_GetRandomBetween(0, __APP_SCREEN_HEIGHT - 1)
+                starPos(i).z = 4096!
+                starColor(i) = _RGB32(Math_GetRandomBetween(64, 255), Math_GetRandomBetween(64, 255), Math_GetRandomBetween(64, 255))
             END IF
 
-            PSET (starP(i).x, starP(i).y), starC(i)
+            PSET (starPos(i).x, starPos(i).y), starColor(i)
 
-            starP(i).z = starP(i).z + 0.5!
-            starA(i) = starA(i) + 0.005!
-            DIM zd AS SINGLE: zd = starP(i).z / 4096!
-            starP(i).x = ((starP(i).x - SCREEN_HALF_WIDTH) * zd) + SCREEN_HALF_WIDTH + COS(starA(i) * 0.5!)
-            starP(i).y = ((starP(i).y - SCREEN_HALF_HEIGHT) * zd) + SCREEN_HALF_HEIGHT + SIN(starA(i) * 1.5!)
-        NEXT
+            starPos(i).z = starPos(i).z + 0.5!
+            starAngle(i) = starAngle(i) + 0.005!
+            DIM zScale AS SINGLE: zScale = starPos(i).z / 4096!
+            starPos(i).x = ((starPos(i).x - __APP_SCREEN_HALF_WIDTH) * zScale) + __APP_SCREEN_HALF_WIDTH + COS(starAngle(i) * 0.5!)
+            starPos(i).y = ((starPos(i).y - __APP_SCREEN_HALF_HEIGHT) * zScale) + __APP_SCREEN_HALF_HEIGHT + SIN(starAngle(i) * 1.5!)
+        NEXT i
 
-        _PUTIMAGE (0, 0), imgANSI
-        _PUTIMAGE (SCREEN_HALF_WIDTH - _WIDTH(imgMenu) \ 2, SCREEN_HALF_HEIGHT - _HEIGHT(imgMenu) \ 2), imgMenu
+        _PUTIMAGE (0, 0), ansiImg
+        _PUTIMAGE (__APP_SCREEN_HALF_WIDTH - _WIDTH(menuImg) \ 2, __APP_SCREEN_HALF_HEIGHT - _HEIGHT(menuImg) \ 2), menuImg
 
-        _LIMIT UPDATES_PER_SECOND
+        _LIMIT __APP_UPDATES_PER_SECOND
         _DISPLAY
 
-        k = _KEYHIT
+        keyCode = _KEYHIT
 
-        SELECT CASE k
+        SELECT CASE keyCode
             CASE _KEY_F1
-                e = EVENT_LOAD
+                nextEvent = __APP_EVENT_LOAD
 
             CASE _KEY_F2
-                e = EVENT_NEW
+                nextEvent = __APP_EVENT_NEW
 
             CASE _KEY_F3
-                e = EVENT_IMPORT
+                nextEvent = __APP_EVENT_IMPORT
 
             CASE _KEY_ENTER
-                IF PSF1_GetFontHeight > 0 THEN e = EVENT_CHOOSE
+                IF PSF1_GetFontHeight > 0 THEN nextEvent = __APP_EVENT_CHOOSE
 
             CASE _KEY_ESC
-                e = EVENT_QUIT
+                nextEvent = __APP_EVENT_QUIT
 
             CASE ELSE
-                e = EVENT_NONE
+                nextEvent = __APP_EVENT_NONE
         END SELECT
 
-        IF _EXIT > 0 THEN e = EVENT_QUIT
-    LOOP WHILE e = EVENT_NONE
+        IF _EXIT > 0 THEN nextEvent = __APP_EVENT_QUIT
+    LOOP WHILE nextEvent = __APP_EVENT_NONE
 
     _AUTODISPLAY
 
-    ' Do some cleanup
-    _FREEIMAGE imgMenu
-    _FREEIMAGE imgANSI
+    _FREEIMAGE menuImg
+    _FREEIMAGE ansiImg
 
-    OnWelcomeScreen = e
+    __App_RunWelcomeScreen = nextEvent
 END FUNCTION
 
+''' @brief Prompts for a font height and initializes a new unsaved font.
+''' @return Next program event code.
+FUNCTION __App_OnNewFont () AS _BYTE
+    SHARED __App_State AS __App_StateData
 
-' Creates an empty font file
-FUNCTION OnNewFont%%
-    DIM ubFontHeight AS LONG
+    DIM fontHeight AS LONG
 
-    ' Attempt to save the font if there is one
-    OnNewFont = OnSaveFont
+    ' Attempt to save pending changes first
+    __App_OnNewFont = __App_OnSaveFont
 
-    ubFontHeight = VAL(_INPUTBOX$(APP_NAME, "Enter new font height in pixels (8 - 32):", STR$(ubFontHeight)))
+    fontHeight = VAL(_INPUTBOX$(__APP_NAME, "Enter new font height in pixels (8 - 32):", STR$(fontHeight)))
 
-    IF ubFontHeight < FONT_HEIGHT_MIN _ORELSE ubFontHeight > FONT_HEIGHT_MAX THEN
+    IF fontHeight < __APP_FONT_HEIGHT_MIN _ORELSE fontHeight > __APP_FONT_HEIGHT_MAX THEN
         IF PSF1_GetFontHeight <= 0 THEN
-            OnNewFont = EVENT_NONE
+            __App_OnNewFont = __APP_EVENT_NONE
         ELSE
-            _MESSAGEBOX APP_NAME, "Enter a valid font height!", "error"
+            _MESSAGEBOX __APP_NAME, "Enter a valid font height!", "error"
         END IF
 
         EXIT FUNCTION
     END IF
 
-    sFontFile = _STR_EMPTY
-    bFontChanged = _TRUE
-    PSF1_SetFontHeight ubFontHeight
-    ResizeClipboard
-    SetWindowTitle
+    __App_State.fontFile = _STR_EMPTY
+    __App_State.fontChanged = _TRUE
+    PSF1_SetFontHeight fontHeight
+    __App_ResizeClipboard
+    __App_SetWindowTitle
 END FUNCTION
 
+''' @brief Imports a font from a raw 256-glyph VGA ROM font dump.
+''' @param fileName Path to the raw font file.
+''' @return _TRUE if imported successfully, otherwise _FALSE.
+FUNCTION __App_ImportRaw (fileName AS STRING) AS _BYTE
+    SHARED __App_State AS __App_StateData
 
-' Imports a font from a raw VGA font dump (like bin2psf.bas)
-FUNCTION ImportRaw%% (fileName AS STRING)
-    DIM buffer AS STRING: buffer = File_Load(fileName) ' load the whole file into memory
+    DIM buffer AS STRING: buffer = File_Load(fileName)
 
-    ' Set the font data. This also does basic size check and sets the font height
+    ' Set the font data (performs basic size check and updates font height)
     IF NOT PSF1_SetFont(buffer) THEN EXIT FUNCTION
 
-    ResizeClipboard
-    sFontFile = _STR_EMPTY
-    bFontChanged = _TRUE
-    SetWindowTitle
+    __App_ResizeClipboard
+    __App_State.fontFile = _STR_EMPTY
+    __App_State.fontChanged = _TRUE
+    __App_SetWindowTitle
 
-    ImportRaw = _TRUE
+    __App_ImportRaw = _TRUE
 END FUNCTION
 
+''' @brief Prompts for an image atlas or raw ROM font dump and imports it into the editor.
+''' @return Next program event code.
+FUNCTION __App_OnImportAtlas () AS _BYTE
+    SHARED __App_State AS __App_StateData
 
-' Imports a font from a font atlas (image)
-' The image format must be supported by QB64-PE
-FUNCTION OnImportAtlas%%
-    ' Attempt to save the font if there is one
-    OnImportAtlas = OnSaveFont
+    ' Attempt to save pending changes first
+    __App_OnImportAtlas = __App_OnSaveFont
 
-    DIM imgFileName AS STRING: imgFileName = _OPENFILEDIALOG$(APP_NAME + ": Import")
-    IF LEN(imgFileName) = 0 THEN
-        IF PSF1_GetFontHeight <= 0 THEN OnImportAtlas = EVENT_NONE ' do nothing if no font file is loaded
+    DIM imageFileName AS STRING: imageFileName = _OPENFILEDIALOG$(__APP_NAME + ": Import")
+    IF LEN(imageFileName) = 0 THEN
+        IF PSF1_GetFontHeight <= 0 THEN __App_OnImportAtlas = __APP_EVENT_NONE
         EXIT FUNCTION
     END IF
 
-    DIM img AS LONG: img = _LOADIMAGE(imgFileName, 256) ' load as 8bpp image
-    IF img >= -1 THEN
-        ' if not load freetype font then
-        ' Loading image failed, assume it is a raw ROM font dump and import it
-        IF NOT ImportRaw(imgFileName) THEN
-            _MESSAGEBOX APP_NAME, "Failed to load image / raw font dump: " + imgFileName, "error"
+    DIM sourceImg AS LONG: sourceImg = _LOADIMAGE(imageFileName, 256) ' load as 8bpp image
+    IF sourceImg >= -1 THEN
+        ' Loading as an image failed; fall back to raw ROM font import
+        IF NOT __App_ImportRaw(imageFileName) THEN
+            _MESSAGEBOX __APP_NAME, "Failed to load image / raw font dump: " + imageFileName, "error"
         END IF
-        ' end if freetype font
 
-        IF PSF1_GetFontHeight <= 0 THEN OnImportAtlas = EVENT_NONE ' do nothing if no font file is loaded
+        IF PSF1_GetFontHeight <= 0 THEN __App_OnImportAtlas = __APP_EVENT_NONE
         EXIT FUNCTION
     END IF
 
     ' Calculate the optimal font height (font width is always 8)
-    DIM fntHeight AS LONG: fntHeight = (_HEIGHT(img) * PSF1_FONT_WIDTH) / _WIDTH(img)
+    DIM fontHeight AS LONG: fontHeight = (_HEIGHT(sourceImg) * PSF1_FONT_WIDTH) / _WIDTH(sourceImg)
 
-    ' Assume we have a 16 x 16 glyph atlas
+    ' Assume a 16 x 16 glyph atlas
     DIM glyphsW AS LONG: glyphsW = 16
     DIM glyphsH AS LONG: glyphsH = 16
 
-    ' Check for insane values
-    IF fntHeight < FONT_HEIGHT_MIN _ORELSE fntHeight > FONT_HEIGHT_MAX THEN
-        ' This could be a 32 x 8 glyph SDL font atlas
+    ' Retry as a 32 x 8 glyph atlas if height is out of range
+    IF fontHeight < __APP_FONT_HEIGHT_MIN _ORELSE fontHeight > __APP_FONT_HEIGHT_MAX THEN
         glyphsW = 32
         glyphsH = 8
-        fntHeight = (_HEIGHT(img) * PSF1_FONT_WIDTH * glyphsW) / (_WIDTH(img) * glyphsH)
+        fontHeight = (_HEIGHT(sourceImg) * PSF1_FONT_WIDTH * glyphsW) / (_WIDTH(sourceImg) * glyphsH)
 
-        ' Check again
-        IF fntHeight < FONT_HEIGHT_MIN _ORELSE fntHeight > FONT_HEIGHT_MAX THEN
-            _MESSAGEBOX APP_NAME, "Font height" + STR$(fntHeight) + " not supported!", "error"
-            _FREEIMAGE img ' free the image
-            IF PSF1_GetFontHeight <= 0 THEN OnImportAtlas = EVENT_NONE ' Do nothing if no font file is loaded
-            EXIT FUNCTION ' leave if we failed to load the image
+        IF fontHeight < __APP_FONT_HEIGHT_MIN _ORELSE fontHeight > __APP_FONT_HEIGHT_MAX THEN
+            _MESSAGEBOX __APP_NAME, "Font height" + STR$(fontHeight) + " not supported!", "error"
+            _FREEIMAGE sourceImg
+            IF PSF1_GetFontHeight <= 0 THEN __App_OnImportAtlas = __APP_EVENT_NONE
+            EXIT FUNCTION
         END IF
     END IF
 
-    ' Create the atlas where we can copy from
-    DIM atlas AS LONG: atlas = _NEWIMAGE(PSF1_FONT_WIDTH * glyphsW, fntHeight * glyphsH, 256)
-    IF atlas >= -1 THEN
-        _MESSAGEBOX APP_NAME, "Failed to create font atlas image!", "error"
-        _FREEIMAGE img ' free the image
-        IF PSF1_GetFontHeight <= 0 THEN OnImportAtlas = EVENT_NONE ' Do nothing if no font file is loaded
-        EXIT FUNCTION ' leave if we failed to load the image
-    END IF
-
-    DIM src AS LONG: src = _SOURCE ' save the old source
-
-    ' Check if the atlas has some weird color-key and if so change it to black
-    _SOURCE img ' set img as the source for POINT to work
-    _CLEARCOLOR POINT(_WIDTH(img) - 1, _HEIGHT(img) - 1), img ' change the color we get from the last pixel to transparent
-
-    _PUTIMAGE , img, atlas ' stretch blit the image on the atlas
-
-    PSF1_SetFontHeight fntHeight
-    ResizeClipboard
-
-    _SOURCE atlas ' change source to atlas
-
-    ' Now copy all 256 characters
-    DIM AS LONG c, sx, sy, x, y
-    FOR c = 0 TO 255
-        sx = (c MOD glyphsW) * PSF1_FONT_WIDTH ' starting x of char c
-        sy = (c \ glyphsW) * fntHeight ' starting y of char c
-        FOR y = 0 TO fntHeight - 1
-            FOR x = 0 TO PSF1_FONT_WIDTH - 1
-                PSF1_SetGlyphPixel c, x, y, POINT(sx + x, sy + y) <> 0
-            NEXT
-        NEXT
-    NEXT
-
-    _SOURCE src ' restore source
-    _FREEIMAGE atlas
-    _FREEIMAGE img
-
-    sFontFile = _STR_EMPTY
-    bFontChanged = _TRUE
-    SetWindowTitle
-END FUNCTION
-
-
-' Handles and command line parameters
-FUNCTION OnCommandLine%%
-    OnCommandLine = EVENT_NONE ' Default to no event
-
-    ' Check if any help is needed
-    IF COMMAND$(1) = "/?" _ORELSE COMMAND$(1) = "-?" THEN
-        _MESSAGEBOX APP_NAME, APP_NAME + CHR$(13) + "Syntax: EDITFONT [fontfile.psf]" _
-            + CHR$(13) + "    /?: Shows this message" _
-            + STRING$(2, 13) + "Copyright (c) 2026 Samuel Gomes" _
-            + STRING$(2, 13) + "https://github.com/a740g/", "info"
-        OnCommandLine = EVENT_QUIT
-        EXIT FUNCTION ' Exit the function and allow the main loop to handle the quit event
-    END IF
-
-    ' Fetch the file name from the command line
-    sFontFile = COMMAND$(1)
-
-    IF LEN(sFontFile) <> 0 THEN
-        IF _FILEEXISTS(sFontFile) THEN
-            ' Read in the font
-            DIM psf AS PSF1Type
-            IF PSF1_LoadFontFromFile(sFontFile, psf) THEN
-                PSF1_SetCurrentFont psf
-                ResizeClipboard
-                SetWindowTitle
-            ELSE
-                _MESSAGEBOX APP_NAME, "Failed to load " + sFontFile + "!", "error"
-                sFontFile = _STR_EMPTY
-            END IF
-        ELSE
-            ' If this is a new file ask use for specs
-            OnCommandLine = OnNewFont
-        END IF
-    END IF
-END FUNCTION
-
-
-' This is called when a font has to be loaded
-FUNCTION OnLoadFont%%
-    DIM tmpFilename AS STRING
-
-    ' Attempt to save the font if there is one
-    OnLoadFont = OnSaveFont
-
-    ' Get an existing font file name from the user
-    tmpFilename = _OPENFILEDIALOG$(APP_NAME + ": Open", , "*.psf|*.PSF|*.Psf", "PC Screen Font files")
-
-    ' Exit if user canceled
-    IF LEN(tmpFilename) = 0 THEN
-        IF PSF1_GetFontHeight <= 0 THEN OnLoadFont = EVENT_NONE ' Do nothing if no font file is loaded
+    ' Create the normalized atlas to sample from
+    DIM atlasImg AS LONG: atlasImg = _NEWIMAGE(PSF1_FONT_WIDTH * glyphsW, fontHeight * glyphsH, 256)
+    IF atlasImg >= -1 THEN
+        _MESSAGEBOX __APP_NAME, "Failed to create font atlas image!", "error"
+        _FREEIMAGE sourceImg
+        IF PSF1_GetFontHeight <= 0 THEN __App_OnImportAtlas = __APP_EVENT_NONE
         EXIT FUNCTION
     END IF
 
-    ' Read in the font
-    DIM psf AS PSF1Type
-    IF PSF1_LoadFontFromFile(tmpFilename, psf) THEN
-        PSF1_SetCurrentFont psf
-        ResizeClipboard
-        sFontFile = tmpFilename
-        bFontChanged = _FALSE
-        SetWindowTitle
+    DIM oldSource AS LONG: oldSource = _SOURCE
+
+    ' Treat the bottom-right pixel color as the transparent color key
+    _SOURCE sourceImg
+    _CLEARCOLOR POINT(_WIDTH(sourceImg) - 1, _HEIGHT(sourceImg) - 1), sourceImg
+
+    _PUTIMAGE , sourceImg, atlasImg
+
+    PSF1_SetFontHeight fontHeight
+    __App_ResizeClipboard
+
+    _SOURCE atlasImg
+
+    ' Copy all 256 glyphs
+    DIM AS LONG charIdx, startX, startY, x, y
+    FOR charIdx = 0 TO 255
+        startX = (charIdx MOD glyphsW) * PSF1_FONT_WIDTH
+        startY = (charIdx \ glyphsW) * fontHeight
+        FOR y = 0 TO fontHeight - 1
+            FOR x = 0 TO PSF1_FONT_WIDTH - 1
+                PSF1_SetGlyphPixel charIdx, x, y, POINT(startX + x, startY + y) <> 0
+            NEXT x
+        NEXT y
+    NEXT charIdx
+
+    _SOURCE oldSource
+    _FREEIMAGE atlasImg
+    _FREEIMAGE sourceImg
+
+    __App_State.fontFile = _STR_EMPTY
+    __App_State.fontChanged = _TRUE
+    __App_SetWindowTitle
+END FUNCTION
+
+''' @brief Processes command-line arguments passed at startup.
+''' @return Next program event code.
+FUNCTION __App_OnCommandLine () AS _BYTE
+    SHARED __App_State AS __App_StateData
+
+    __App_OnCommandLine = __APP_EVENT_NONE
+
+    ' Show help if requested
+    IF COMMAND$(1) = "/?" _ORELSE COMMAND$(1) = "-?" THEN
+        _MESSAGEBOX __APP_NAME, __APP_NAME + _CHR_CR + "Syntax: EDITFONT [fontfile.psf]" _
+            + _CHR_CR + "    /?: Shows this message" _
+            + STRING$(2, _ASC_CR) + "Copyright (c) 2026 Samuel Gomes" _
+            + STRING$(2, _ASC_CR) + "https://github.com/a740g/", "info"
+        __App_OnCommandLine = __APP_EVENT_QUIT
+        EXIT FUNCTION
+    END IF
+
+    ' Fetch the file name from the command line
+    __App_State.fontFile = COMMAND$(1)
+
+    IF LEN(__App_State.fontFile) <> 0 THEN
+        IF _FILEEXISTS(__App_State.fontFile) THEN
+            DIM psfFont AS PSF1
+            IF PSF1_LoadFontFromFile(__App_State.fontFile, psfFont) THEN
+                PSF1_SetCurrentFont psfFont
+                __App_ResizeClipboard
+                __App_SetWindowTitle
+            ELSE
+                _MESSAGEBOX __APP_NAME, "Failed to load " + __App_State.fontFile + "!", "error"
+                __App_State.fontFile = _STR_EMPTY
+            END IF
+        ELSE
+            __App_OnCommandLine = __App_OnNewFont
+        END IF
+    END IF
+END FUNCTION
+
+''' @brief Prompts for a PSF1 font file and loads it into the editor.
+''' @return Next program event code.
+FUNCTION __App_OnLoadFont () AS _BYTE
+    SHARED __App_State AS __App_StateData
+
+    ' Attempt to save pending changes first
+    __App_OnLoadFont = __App_OnSaveFont
+
+    DIM selectedFile AS STRING: selectedFile = _OPENFILEDIALOG$(__APP_NAME + ": Open", , "*.psf|*.PSF|*.Psf", "PC Screen Font files")
+
+    ' Exit if user canceled
+    IF LEN(selectedFile) = 0 THEN
+        IF PSF1_GetFontHeight <= 0 THEN __App_OnLoadFont = __APP_EVENT_NONE
+        EXIT FUNCTION
+    END IF
+
+    DIM psfFont AS PSF1
+    IF PSF1_LoadFontFromFile(selectedFile, psfFont) THEN
+        PSF1_SetCurrentFont psfFont
+        __App_ResizeClipboard
+        __App_State.fontFile = selectedFile
+        __App_State.fontChanged = _FALSE
+        __App_SetWindowTitle
     ELSE
-        _MESSAGEBOX APP_NAME, "Failed to load " + tmpFilename + "!", "error"
-        OnLoadFont = EVENT_NONE
+        _MESSAGEBOX __APP_NAME, "Failed to load " + selectedFile + "!", "error"
+        __App_OnLoadFont = __APP_EVENT_NONE
     END IF
 END FUNCTION
 
+''' @brief Saves the active font if it has unsaved modifications.
+''' @return Next program event code.
+FUNCTION __App_OnSaveFont () AS _BYTE
+    SHARED __App_State AS __App_StateData
 
-' This is called when the file should be saved
-FUNCTION OnSaveFont%%
-    OnSaveFont = EVENT_CHOOSE ' default to the character choose event
+    __App_OnSaveFont = __APP_EVENT_CHOOSE
 
-    ' Only attempt to save if the font has changed
-    IF bFontChanged THEN
-        IF LEN(sFontFile) = 0 THEN
-            ' Check if the user wants to save the new font
-            IF _MESSAGEBOX(APP_NAME, "Do you want to save the new font?", "yesno", "question") = 0 THEN EXIT FUNCTION
+    IF __App_State.fontChanged THEN
+        IF LEN(__App_State.fontFile) = 0 THEN
+            IF _MESSAGEBOX(__APP_NAME, "Do you want to save the new font?", "yesno", "question") = 0 THEN EXIT FUNCTION
 
-            ' Get a font file name from the user
-            DIM tmpFilename AS STRING: tmpFilename = _SAVEFILEDIALOG$(APP_NAME + ": Save", , "*.psf|*.PSF|*.Psf", "Font files")
+            DIM selectedFile AS STRING: selectedFile = _SAVEFILEDIALOG$(__APP_NAME + ": Save", , "*.psf|*.PSF|*.Psf", "Font files")
+            IF LEN(selectedFile) = 0 THEN EXIT FUNCTION
 
-            ' Exit if user canceled
-            IF LEN(tmpFilename) = 0 THEN EXIT FUNCTION
-
-            sFontFile = tmpFilename ' set the font filename
+            __App_State.fontFile = selectedFile
         ELSE
-            ' Ask the user if they want to overwrite the current file
-            IF _MESSAGEBOX(APP_NAME, "Font " + sFontFile + " has changed. Save it now?", "yesno", "question") = 0 THEN EXIT FUNCTION
+            IF _MESSAGEBOX(__APP_NAME, "Font " + __App_State.fontFile + " has changed. Save it now?", "yesno", "question") = 0 THEN EXIT FUNCTION
         END IF
 
-        ' Save the font
-        IF PSF1_SaveFont(sFontFile) THEN
-            bFontChanged = _FALSE ' clear the font changed flag now
-            SetWindowTitle ' update the window title
+        IF PSF1_SaveFont(__App_State.fontFile) THEN
+            __App_State.fontChanged = _FALSE
+            __App_SetWindowTitle
         ELSE
-            _MESSAGEBOX APP_NAME, "Failed to save " + sFontFile + "!", "error"
+            _MESSAGEBOX __APP_NAME, "Failed to save " + __App_State.fontFile + "!", "error"
         END IF
     END IF
 END FUNCTION
 
+''' @brief Runs the 256-glyph character selector screen.
+''' @return Next program event code.
+FUNCTION __App_OnChooseCharacter () AS _BYTE
+    SHARED __App_State AS __App_StateData
 
-' This is the character selector routine
-FUNCTION OnChooseCharacter%%
-    STATIC AS LONG xp, yp
-    DIM ticks AS _UNSIGNED _INTEGER64, blinkState AS _BYTE
+    STATIC AS LONG charCol, charRow
+    DIM lastTick AS _UNSIGNED _INTEGER64, blinkState AS _BYTE
 
-    ' Save the current tick
-    ticks = Time_GetMilliseconds
+    lastTick = Time_GetMilliseconds
 
     CLS , Black
 
-    ' Show some info
+    ' Controls panel
     COLOR Aqua, Navy
-    DrawTextBox 43, 1, 80, 30, "Controls"
+    __App_DrawTextBox 43, 1, 80, 30, "Controls"
     COLOR , Navy
     LOCATE 3, 47: COLOR Lime: PRINT "Left Arrow";: COLOR DimGray: PRINT " ......... ";: COLOR White: PRINT "Move left";
     LOCATE 5, 47: COLOR Lime: PRINT "Right Arrow";: COLOR DimGray: PRINT " ....... ";: COLOR White: PRINT "Move right";
@@ -530,131 +534,127 @@ FUNCTION OnChooseCharacter%%
     LOCATE 25, 47: COLOR Lime: PRINT "F5";: COLOR DimGray: PRINT " .............. ";: COLOR White: PRINT "Show preview";
     LOCATE 27, 47: COLOR Lime: PRINT "Escape";: COLOR DimGray: PRINT " ............. ";: COLOR White: PRINT "Main menu";
 
-    ' Draw the main character set area
+    ' Character grid panel
     COLOR White, DimGray
-    DrawTextBox 1, 1, 42, 30, "Select a character to edit"
+    __App_DrawTextBox 1, 1, 42, 30, "Select a character to edit"
 
     DIM AS LONG x, y
 
-    ' Draw the characters
     COLOR Yellow, Navy
     FOR y = 0 TO 7
         FOR x = 0 TO 31
             PSF1_DrawCharacter 32 * y + x, 9 + x * (PSF1_GetFontWidth + 2), 32 + y * (PSF1_GetFontHeight + 2)
-        NEXT
-    NEXT
+        NEXT x
+    NEXT y
 
-    DIM in AS LONG
+    DIM keyCode AS LONG
 
-    ' Clear keyboard and mouse
-    ClearInput
+    __App_ClearInput
 
     DO
         IF _MOUSEINPUT THEN
-            IF GetMouseOverCharPosiion(x, y) THEN
-                ' Turn off the current highlight
-                DrawCharSelector xp, yp, DimGray
-                xp = x
-                yp = y
-                DrawCharSelector xp, yp, White
+            IF __App_GetMouseOverCharPosition(x, y) THEN
+                __App_DrawCharSelector charCol, charRow, DimGray
+                charCol = x
+                charRow = y
+                __App_DrawCharSelector charCol, charRow, White
 
-                ' Also check for mouse click
                 IF _MOUSEBUTTON(1) _ORELSE _MOUSEBUTTON(2) THEN
-                    ubFontCharacter = 32 * yp + xp
-                    OnChooseCharacter = EVENT_EDIT
+                    __App_State.fontCharacter = 32 * charRow + charCol
+                    __App_OnChooseCharacter = __APP_EVENT_EDIT
                     EXIT DO
                 END IF
             END IF
         ELSE
-            _LIMIT UPDATES_PER_SECOND
+            _LIMIT __APP_UPDATES_PER_SECOND
         END IF
 
-        in = _KEYHIT
+        keyCode = _KEYHIT
 
-        SELECT CASE in
+        SELECT CASE keyCode
             CASE _KEY_LEFT
-                DrawCharSelector xp, yp, DimGray
-                xp = xp - 1
-                IF xp < 0 THEN xp = 31
-                DrawCharSelector xp, yp, White
+                __App_DrawCharSelector charCol, charRow, DimGray
+                charCol = charCol - 1
+                IF charCol < 0 THEN charCol = 31
+                __App_DrawCharSelector charCol, charRow, White
 
             CASE _KEY_RIGHT
-                DrawCharSelector xp, yp, DimGray
-                xp = xp + 1
-                IF xp > 31 THEN xp = 0
-                DrawCharSelector xp, yp, White
+                __App_DrawCharSelector charCol, charRow, DimGray
+                charCol = charCol + 1
+                IF charCol > 31 THEN charCol = 0
+                __App_DrawCharSelector charCol, charRow, White
 
             CASE _KEY_UP
-                DrawCharSelector xp, yp, DimGray
-                yp = yp - 1
-                IF yp < 0 THEN yp = 7
-                DrawCharSelector xp, yp, White
+                __App_DrawCharSelector charCol, charRow, DimGray
+                charRow = charRow - 1
+                IF charRow < 0 THEN charRow = 7
+                __App_DrawCharSelector charCol, charRow, White
 
             CASE _KEY_DOWN
-                DrawCharSelector xp, yp, DimGray
-                yp = yp + 1
-                IF yp > 7 THEN yp = 0
-                DrawCharSelector xp, yp, White
+                __App_DrawCharSelector charCol, charRow, DimGray
+                charRow = charRow + 1
+                IF charRow > 7 THEN charRow = 0
+                __App_DrawCharSelector charCol, charRow, White
 
             CASE _KEY_ENTER
-                ubFontCharacter = 32 * yp + xp
-                OnChooseCharacter = EVENT_EDIT
+                __App_State.fontCharacter = 32 * charRow + charCol
+                __App_OnChooseCharacter = __APP_EVENT_EDIT
                 EXIT DO
 
             CASE _KEY_F9
-                OnChooseCharacter = EVENT_SAVE
+                __App_OnChooseCharacter = __APP_EVENT_SAVE
                 EXIT DO
 
             CASE _KEY_F1
-                OnChooseCharacter = EVENT_LOAD
+                __App_OnChooseCharacter = __APP_EVENT_LOAD
                 EXIT DO
 
             CASE _KEY_F2
-                OnChooseCharacter = EVENT_NEW
+                __App_OnChooseCharacter = __APP_EVENT_NEW
                 EXIT DO
 
             CASE _KEY_F5
-                OnChooseCharacter = EVENT_PREVIEW
+                __App_OnChooseCharacter = __APP_EVENT_PREVIEW
                 EXIT DO
 
             CASE _KEY_ESC
-                OnChooseCharacter = EVENT_NONE
+                __App_OnChooseCharacter = __APP_EVENT_NONE
                 EXIT DO
 
             CASE ELSE
-                ' Blink the selector at regular intervals
-                IF Time_GetMilliseconds - ticks > BLINK_TICKS THEN
-                    ticks = Time_GetMilliseconds
+                IF Time_GetMilliseconds - lastTick > __APP_BLINK_MS THEN
+                    lastTick = Time_GetMilliseconds
                     blinkState = NOT blinkState
 
                     IF blinkState THEN
-                        DrawCharSelector xp, yp, White
+                        __App_DrawCharSelector charCol, charRow, White
                     ELSE
-                        DrawCharSelector xp, yp, DimGray
+                        __App_DrawCharSelector charCol, charRow, DimGray
                     END IF
                 END IF
         END SELECT
 
         IF _EXIT > 0 THEN
-            OnChooseCharacter = EVENT_QUIT
+            __App_OnChooseCharacter = __APP_EVENT_QUIT
             EXIT DO
         END IF
     LOOP
 END FUNCTION
 
+''' @brief Runs the interactive bitmap editor for the currently selected glyph.
+''' @return Next program event code.
+FUNCTION __App_OnEditCharacter () AS _BYTE
+    SHARED __App_State AS __App_StateData
 
-' This is font bitmap editor routine
-FUNCTION OnEditCharacter%%
-    DIM ticks AS _UNSIGNED _INTEGER64, blinkState AS _BYTE
+    DIM lastTick AS _UNSIGNED _INTEGER64, blinkState AS _BYTE
 
-    ' Save the current tick
-    ticks = Time_GetMilliseconds
+    lastTick = Time_GetMilliseconds
 
     CLS , Black
 
-    ' Show some info
+    ' Controls panel
     COLOR Aqua, Navy
-    DrawTextBox 43, 1, 80, 30, "Controls"
+    __App_DrawTextBox 43, 1, 80, 30, "Controls"
     COLOR , Navy
     LOCATE 4, 47: COLOR Lime: PRINT "Left Arrow";: COLOR DimGray: PRINT " ......... ";: COLOR White: PRINT "Move left"
     LOCATE 5, 47: COLOR Lime: PRINT "Right Arrow";: COLOR DimGray: PRINT " ....... ";: COLOR White: PRINT "Move right"
@@ -681,275 +681,235 @@ FUNCTION OnEditCharacter%%
     LOCATE 26, 47: COLOR Lime: PRINT "Enter";: COLOR DimGray: PRINT " .......... ";: COLOR White: PRINT "Save & return"
     LOCATE 27, 47: COLOR Lime: PRINT "Escape";: COLOR DimGray: PRINT " ....... ";: COLOR White: PRINT "Cancel & return"
 
-    ' Draw the main character set area
+    ' Editor panel
     COLOR White, DimGray
-    DrawTextBox 1, 1, 42, 30, _TRIM$(STR$(ubFontCharacter) + ": " + CHR$(ubFontCharacter))
+    __App_DrawTextBox 1, 1, 42, 30, _TRIM$(STR$(__App_State.fontCharacter) + ": " + CHR$(__App_State.fontCharacter))
     LOCATE 2, 27: COLOR Navy, Yellow: PRINT "Demonstration:";
 
-    ' Save a copy of this character
-    DIM cpy AS STRING: cpy = PSF1_GetGlyphBitmap(ubFontCharacter)
+    ' Save a copy of the original glyph bitmap for cancel/revert
+    DIM savedBitmap AS STRING: savedBitmap = PSF1_GetGlyphBitmap(__App_State.fontCharacter)
 
-    ' Draw the initial bitmap
-    DrawCharBitmap ubFontCharacter
-    DrawDemo
+    __App_DrawCharBitmap __App_State.fontCharacter
+    __App_DrawDemo
 
-    DIM AS LONG xp, yp, x, y, in
-    DIM tmp AS STRING, sl AS _UNSIGNED _BYTE
+    DIM AS LONG cellCol, cellRow, x, y, keyCode
+    DIM buffer AS STRING, scanLine AS _UNSIGNED _BYTE
 
-    ' Clear keyboard and mouse
-    ClearInput
+    __App_ClearInput
 
     DO
         IF _MOUSEINPUT THEN
-            IF GetMouseOverCellPosition(x, y) THEN
-                ' Turn off the current highlight
-                DrawCellSelector xp, yp, DimGray
-                xp = x
-                yp = y
-                DrawCellSelector xp, yp, White
+            IF __App_GetMouseOverCellPosition(x, y) THEN
+                __App_DrawCellSelector cellCol, cellRow, DimGray
+                cellCol = x
+                cellRow = y
+                __App_DrawCellSelector cellCol, cellRow, White
 
-                ' Also check for mouse click
                 IF _MOUSEBUTTON(1) THEN
-                    ' Flag font changed
-                    bFontChanged = _TRUE
-                    PSF1_SetGlyphPixel ubFontCharacter, xp, yp, _TRUE
-                    DrawCharBit ubFontCharacter, xp, yp
-                    DrawDemo
+                    __App_State.fontChanged = _TRUE
+                    PSF1_SetGlyphPixel __App_State.fontCharacter, cellCol, cellRow, _TRUE
+                    __App_DrawCharBit __App_State.fontCharacter, cellCol, cellRow
+                    __App_DrawDemo
                 ELSEIF _MOUSEBUTTON(2) THEN
-                    ' Flag font changed
-                    bFontChanged = _TRUE
-                    PSF1_SetGlyphPixel ubFontCharacter, xp, yp, _FALSE
-                    DrawCharBit ubFontCharacter, xp, yp
-                    DrawDemo
+                    __App_State.fontChanged = _TRUE
+                    PSF1_SetGlyphPixel __App_State.fontCharacter, cellCol, cellRow, _FALSE
+                    __App_DrawCharBit __App_State.fontCharacter, cellCol, cellRow
+                    __App_DrawDemo
                 END IF
             END IF
         ELSE
-            _LIMIT UPDATES_PER_SECOND
+            _LIMIT __APP_UPDATES_PER_SECOND
         END IF
 
-        in = _KEYHIT
+        keyCode = _KEYHIT
 
-        SELECT CASE in
+        SELECT CASE keyCode
             CASE _KEY_LEFT ' Move left
-                DrawCellSelector xp, yp, DimGray
-                xp = xp - 1
-                IF xp < 0 THEN xp = PSF1_GetFontWidth - 1
-                DrawCellSelector xp, yp, White
+                __App_DrawCellSelector cellCol, cellRow, DimGray
+                cellCol = cellCol - 1
+                IF cellCol < 0 THEN cellCol = PSF1_GetFontWidth - 1
+                __App_DrawCellSelector cellCol, cellRow, White
 
             CASE _KEY_RIGHT ' Move right
-                DrawCellSelector xp, yp, DimGray
-                xp = xp + 1
-                IF xp >= PSF1_GetFontWidth THEN xp = 0
-                DrawCellSelector xp, yp, White
+                __App_DrawCellSelector cellCol, cellRow, DimGray
+                cellCol = cellCol + 1
+                IF cellCol >= PSF1_GetFontWidth THEN cellCol = 0
+                __App_DrawCellSelector cellCol, cellRow, White
 
             CASE _KEY_UP ' Move up
-                DrawCellSelector xp, yp, DimGray
-                yp = yp - 1
-                IF yp < 0 THEN yp = PSF1_GetFontHeight - 1
-                DrawCellSelector xp, yp, White
+                __App_DrawCellSelector cellCol, cellRow, DimGray
+                cellRow = cellRow - 1
+                IF cellRow < 0 THEN cellRow = PSF1_GetFontHeight - 1
+                __App_DrawCellSelector cellCol, cellRow, White
 
             CASE _KEY_DOWN ' Move down
-                DrawCellSelector xp, yp, DimGray
-                yp = yp + 1
-                IF yp >= PSF1_GetFontHeight THEN yp = 0
-                DrawCellSelector xp, yp, White
+                __App_DrawCellSelector cellCol, cellRow, DimGray
+                cellRow = cellRow + 1
+                IF cellRow >= PSF1_GetFontHeight THEN cellRow = 0
+                __App_DrawCellSelector cellCol, cellRow, White
 
             CASE INPUT_KEY_SPACE ' Toggle pixel
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                PSF1_SetGlyphPixel ubFontCharacter, xp, yp, NOT PSF1_GetGlyphPixel(ubFontCharacter, xp, yp)
-                DrawCharBit ubFontCharacter, xp, yp
-                DrawDemo
+                __App_State.fontChanged = _TRUE
+                PSF1_SetGlyphPixel __App_State.fontCharacter, cellCol, cellRow, NOT PSF1_GetGlyphPixel(__App_State.fontCharacter, cellCol, cellRow)
+                __App_DrawCharBit __App_State.fontCharacter, cellCol, cellRow
+                __App_DrawDemo
 
             CASE _KEY_DELETE ' Clear bitmap
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                PSF1_SetGlyphBitmap ubFontCharacter, STRING$(PSF1_GetFontHeight, _ASC_NUL)
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                __App_State.fontChanged = _TRUE
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, STRING$(PSF1_GetFontHeight, _ASC_NUL)
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE _KEY_INSERT ' Fill bitmap
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                PSF1_SetGlyphBitmap ubFontCharacter, STRING$(PSF1_GetFontHeight, 255)
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                __App_State.fontChanged = _TRUE
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, STRING$(PSF1_GetFontHeight, 255)
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE INPUT_KEY_LOWER_X, INPUT_KEY_UPPER_X ' Cut
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                sClipboard = PSF1_GetGlyphBitmap(ubFontCharacter)
-                PSF1_SetGlyphBitmap ubFontCharacter, STRING$(PSF1_GetFontHeight, _ASC_NUL)
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                __App_State.fontChanged = _TRUE
+                __App_State.glyphClipboard = PSF1_GetGlyphBitmap(__App_State.fontCharacter)
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, STRING$(PSF1_GetFontHeight, _ASC_NUL)
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE INPUT_KEY_LOWER_C, INPUT_KEY_UPPER_C ' Copy
-                sClipboard = PSF1_GetGlyphBitmap(ubFontCharacter)
+                __App_State.glyphClipboard = PSF1_GetGlyphBitmap(__App_State.fontCharacter)
 
             CASE INPUT_KEY_LOWER_P, INPUT_KEY_UPPER_P ' Paste
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                PSF1_SetGlyphBitmap ubFontCharacter, sClipboard
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                __App_State.fontChanged = _TRUE
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, __App_State.glyphClipboard
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE INPUT_KEY_LOWER_H, INPUT_KEY_UPPER_H ' Horizontal flip
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                tmp = PSF1_GetGlyphBitmap(ubFontCharacter)
+                __App_State.fontChanged = _TRUE
+                buffer = PSF1_GetGlyphBitmap(__App_State.fontCharacter)
                 FOR y = 1 TO PSF1_GetFontHeight
-                    ASC(tmp, y) = ReverseBitsByte(ASC(tmp, y))
-                NEXT
-                PSF1_SetGlyphBitmap ubFontCharacter, tmp
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                    ASC(buffer, y) = Math_ReverseBitsByte(ASC(buffer, y))
+                NEXT y
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, buffer
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE INPUT_KEY_LOWER_V, INPUT_KEY_UPPER_V ' Vertical flip
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                PSF1_SetGlyphBitmap ubFontCharacter, String_Reverse(PSF1_GetGlyphBitmap(ubFontCharacter))
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                __App_State.fontChanged = _TRUE
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, String_Reverse(PSF1_GetGlyphBitmap(__App_State.fontCharacter))
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE INPUT_KEY_LOWER_I, INPUT_KEY_UPPER_I ' Invert
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                tmp = PSF1_GetGlyphBitmap(ubFontCharacter)
+                __App_State.fontChanged = _TRUE
+                buffer = PSF1_GetGlyphBitmap(__App_State.fontCharacter)
                 FOR y = 1 TO PSF1_GetFontHeight
-                    ASC(tmp, y) = 255 - ASC(tmp, y)
-                NEXT
-                PSF1_SetGlyphBitmap ubFontCharacter, tmp
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                    ASC(buffer, y) = 255 - ASC(buffer, y)
+                NEXT y
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, buffer
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE INPUT_KEY_LOWER_A, INPUT_KEY_UPPER_A ' Horizontal line
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                tmp = PSF1_GetGlyphBitmap(ubFontCharacter)
-                ASC(tmp, yp + 1) = 255
-                PSF1_SetGlyphBitmap ubFontCharacter, tmp
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                __App_State.fontChanged = _TRUE
+                buffer = PSF1_GetGlyphBitmap(__App_State.fontCharacter)
+                ASC(buffer, cellRow + 1) = 255
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, buffer
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE INPUT_KEY_LOWER_W, INPUT_KEY_UPPER_W ' Vertical line
-                ' Flag font changed
-                bFontChanged = _TRUE
-
+                __App_State.fontChanged = _TRUE
                 FOR y = 0 TO PSF1_GetFontHeight - 1
-                    PSF1_SetGlyphPixel ubFontCharacter, xp, y, _TRUE
-                NEXT
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                    PSF1_SetGlyphPixel __App_State.fontCharacter, cellCol, y, _TRUE
+                NEXT y
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE _KEY_HOME ' Slide left
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                tmp = PSF1_GetGlyphBitmap(ubFontCharacter)
+                __App_State.fontChanged = _TRUE
+                buffer = PSF1_GetGlyphBitmap(__App_State.fontCharacter)
                 FOR y = 1 TO PSF1_GetFontHeight
-                    sl = ASC(tmp, y) ' Asc() returns integer instead of byte :(
-                    ASC(tmp, y) = _ROL(sl, 1)
-                NEXT
-                PSF1_SetGlyphBitmap ubFontCharacter, tmp
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                    scanLine = ASC(buffer, y)
+                    ASC(buffer, y) = _ROL(scanLine, 1)
+                NEXT y
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, buffer
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE _KEY_END ' Slide right
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                tmp = PSF1_GetGlyphBitmap(ubFontCharacter)
+                __App_State.fontChanged = _TRUE
+                buffer = PSF1_GetGlyphBitmap(__App_State.fontCharacter)
                 FOR y = 1 TO PSF1_GetFontHeight
-                    sl = ASC(tmp, y) ' Asc() returns integer instead of byte :(
-                    ASC(tmp, y) = _ROR(sl, 1)
-                NEXT
-                PSF1_SetGlyphBitmap ubFontCharacter, tmp
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                    scanLine = ASC(buffer, y)
+                    ASC(buffer, y) = _ROR(scanLine, 1)
+                NEXT y
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, buffer
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE _KEY_PAGEUP ' Slide up
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                tmp = PSF1_GetGlyphBitmap(ubFontCharacter)
-                sl = ASC(tmp, 1)
+                __App_State.fontChanged = _TRUE
+                buffer = PSF1_GetGlyphBitmap(__App_State.fontCharacter)
+                scanLine = ASC(buffer, 1)
                 FOR y = 1 TO PSF1_GetFontHeight - 1
-                    ASC(tmp, y) = ASC(tmp, y + 1)
-                NEXT
-                ASC(tmp, PSF1_GetFontHeight) = sl
-                PSF1_SetGlyphBitmap ubFontCharacter, tmp
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                    ASC(buffer, y) = ASC(buffer, y + 1)
+                NEXT y
+                ASC(buffer, PSF1_GetFontHeight) = scanLine
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, buffer
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE _KEY_PAGEDOWN ' Slide down
-                ' Flag font changed
-                bFontChanged = _TRUE
-
-                tmp = PSF1_GetGlyphBitmap(ubFontCharacter)
-                sl = ASC(tmp, PSF1_GetFontHeight)
+                __App_State.fontChanged = _TRUE
+                buffer = PSF1_GetGlyphBitmap(__App_State.fontCharacter)
+                scanLine = ASC(buffer, PSF1_GetFontHeight)
                 FOR y = PSF1_GetFontHeight - 1 TO 1 STEP -1
-                    ASC(tmp, y + 1) = ASC(tmp, y)
-                NEXT
-                ASC(tmp, 1) = sl
-                PSF1_SetGlyphBitmap ubFontCharacter, tmp
-                DrawCharBitmap ubFontCharacter
-                DrawDemo
+                    ASC(buffer, y + 1) = ASC(buffer, y)
+                NEXT y
+                ASC(buffer, 1) = scanLine
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, buffer
+                __App_DrawCharBitmap __App_State.fontCharacter
+                __App_DrawDemo
 
             CASE _KEY_ENTER ' Save & return
-                OnEditCharacter = EVENT_CHOOSE
-
+                __App_OnEditCharacter = __APP_EVENT_CHOOSE
                 EXIT DO
 
             CASE _KEY_ESC ' Cancel & return
-                PSF1_SetGlyphBitmap ubFontCharacter, cpy
-
-                OnEditCharacter = EVENT_CHOOSE
-
+                PSF1_SetGlyphBitmap __App_State.fontCharacter, savedBitmap
+                __App_OnEditCharacter = __APP_EVENT_CHOOSE
                 EXIT DO
 
             CASE ELSE
-                ' Blink the selector at regular intervals
-                IF Time_GetMilliseconds - ticks > BLINK_TICKS THEN
-                    ticks = Time_GetMilliseconds
+                IF Time_GetMilliseconds - lastTick > __APP_BLINK_MS THEN
+                    lastTick = Time_GetMilliseconds
                     blinkState = NOT blinkState
 
                     IF blinkState THEN
-                        DrawCellSelector xp, yp, White
-                        IF bFontChanged THEN SetWindowTitle ' update the title only if the user changed the glyph
+                        __App_DrawCellSelector cellCol, cellRow, White
+                        IF __App_State.fontChanged THEN __App_SetWindowTitle
                     ELSE
-                        DrawCellSelector xp, yp, DimGray
+                        __App_DrawCellSelector cellCol, cellRow, DimGray
                     END IF
                 END IF
         END SELECT
 
         IF _EXIT > 0 THEN
-            OnEditCharacter = EVENT_QUIT
+            __App_OnEditCharacter = __APP_EVENT_QUIT
             EXIT DO
         END IF
     LOOP
 END FUNCTION
 
-
-' Draws a preview screen using the loaded font
-FUNCTION OnShowPreview%%
+''' @brief Renders a sample text preview using the active font and waits for user input.
+''' @return Next program event code.
+FUNCTION __App_OnShowPreview () AS _BYTE
     CLS , Black
 
-    ClearInput
+    __App_ClearInput
 
-    ' Draw a box on the screen
     COLOR Aqua, Navy
-    DrawTextBox 1, 1, 80, 30, "Preview"
+    __App_DrawTextBox 1, 1, 80, 30, "Preview"
 
-    ' Draw the body
     COLOR White, Navy
     PSF1_DrawString "This Fox has a longing for grapes:", PSF1_GetFontWidth * 2, PSF1_GetFontHeight * 3
     PSF1_DrawString "He jumps, but the bunch still escapes.", PSF1_GetFontWidth * 2, PSF1_GetFontHeight * 4
@@ -965,90 +925,92 @@ FUNCTION OnShowPreview%%
     PSF1_DrawString "     ((   \\      ((  \\", PSF1_GetFontWidth * 45, PSF1_GetFontHeight * 9
     PSF1_DrawString "      \)   \)      \) (/", PSF1_GetFontWidth * 45, PSF1_GetFontHeight * 10
 
-    WaitInput
+    __App_WaitInput
 
-    IF _EXIT > 0 THEN OnShowPreview = EVENT_QUIT ELSE OnShowPreview = EVENT_CHOOSE
+    IF _EXIT > 0 THEN __App_OnShowPreview = __APP_EVENT_QUIT ELSE __App_OnShowPreview = __APP_EVENT_CHOOSE
 END FUNCTION
 
-
-' This sets up the Window tile based on several things
-SUB SetWindowTitle
+''' @brief Updates the application window title based on the active file and dirty flag.
+SUB __App_SetWindowTitle ()
     $CHECKING:OFF
+    SHARED __App_State AS __App_StateData
+
     DIM windowTitle AS STRING
 
-    ' First check if we have loaded a font file
-    IF LEN(sFontFile) <> 0 THEN ' loaded from disk
-        windowTitle = Pathname_GetFileName(sFontFile)
-    ELSEIF bFontChanged _ANDALSO LEN(sFontFile) = 0 THEN ' creating new
+    IF LEN(__App_State.fontFile) <> 0 THEN
+        windowTitle = Pathname_GetFileName(__App_State.fontFile)
+    ELSEIF __App_State.fontChanged _ANDALSO LEN(__App_State.fontFile) = 0 THEN
         windowTitle = "UNTITLED"
     END IF
 
-    ' Add an asterisk if the font file has changed
-    IF bFontChanged THEN windowTitle = windowTitle + "*"
+    IF __App_State.fontChanged THEN windowTitle = windowTitle + "*"
 
-    ' Finally add the application name
-    windowTitle = _IIF(LEN(windowTitle), windowTitle + " - " + APP_NAME, APP_NAME + _CHR_SPACE + _OS$)
+    windowTitle = _IIF(LEN(windowTitle), windowTitle + " - " + __APP_NAME, __APP_NAME + _CHR_SPACE + _OS$)
 
     _TITLE windowTitle
     $CHECKING:ON
 END SUB
 
+''' @brief Resizes the glyph clipboard buffer to match the active font height.
+SUB __App_ResizeClipboard ()
+    SHARED __App_State AS __App_StateData
 
-' Resizes the clipboard to match the font height
-SUB ResizeClipboard
-    sClipboard = LEFT$(sClipboard + STRING$(PSF1_GetFontHeight, _ASC_NUL), PSF1_GetFontHeight)
+    __App_State.glyphClipboard = LEFT$(__App_State.glyphClipboard + STRING$(PSF1_GetFontHeight, _ASC_NUL), PSF1_GetFontHeight)
 END SUB
 
-
-' Return true if mouse is over any character
-' Updates mxp & myp with position
-' This is used by the character chooser
-FUNCTION GetMouseOverCharPosiion%% (mxp AS LONG, myp AS LONG)
+''' @brief Tests whether the mouse cursor lies over a glyph in the character selector grid.
+''' @param mouseCol Receives the hovered glyph column (0 to 31) on hit.
+''' @param mouseRow Receives the hovered glyph row (0 to 7) on hit.
+''' @return _TRUE when hovering a glyph cell, otherwise _FALSE.
+FUNCTION __App_GetMouseOverCharPosition (mouseCol AS LONG, mouseRow AS LONG) AS _BYTE
     $CHECKING:OFF
-    DIM AS LONG x, y, fw, fh
-    fw = PSF1_GetFontWidth
-    fh = PSF1_GetFontHeight
+    DIM AS LONG x, y, fontW, fontH
+    fontW = PSF1_GetFontWidth
+    fontH = PSF1_GetFontHeight
     FOR y = 0 TO 7
         FOR x = 0 TO 31
-            IF PointCollidesWithRect(_MOUSEX, _MOUSEY, 8 + x * (fw + 2), 31 + y * (fh + 2), 9 + fw + x * (fw + 2), 32 + fh + y * (fh + 2)) THEN
-                mxp = x
-                myp = y
-                GetMouseOverCharPosiion = _TRUE
+            IF __App_PointInRect(_MOUSEX, _MOUSEY, 8 + x * (fontW + 2), 31 + y * (fontH + 2), 9 + fontW + x * (fontW + 2), 32 + fontH + y * (fontH + 2)) THEN
+                mouseCol = x
+                mouseRow = y
+                __App_GetMouseOverCharPosition = _TRUE
                 EXIT FUNCTION
             END IF
-        NEXT
-    NEXT
+        NEXT x
+    NEXT y
     $CHECKING:ON
 END FUNCTION
 
-
-' Draw the character selector using color c at xp, yp
-SUB DrawCharSelector (xp AS LONG, yp AS LONG, c AS _UNSIGNED LONG)
+''' @brief Draws the selection rectangle around a glyph in the character selector grid.
+''' @param charCol Glyph column (0 to 31).
+''' @param charRow Glyph row (0 to 7).
+''' @param borderColor Outline color.
+SUB __App_DrawCharSelector (charCol AS LONG, charRow AS LONG, borderColor AS _UNSIGNED LONG)
     $CHECKING:OFF
-    DIM fw AS LONG: fw = PSF1_GetFontWidth
-    DIM fh AS LONG: fh = PSF1_GetFontHeight
-    LINE (8 + xp * (fw + 2), 31 + yp * (fh + 2))-(9 + fw + xp * (fw + 2), 32 + fh + yp * (fh + 2)), c, B
+    DIM fontW AS LONG: fontW = PSF1_GetFontWidth
+    DIM fontH AS LONG: fontH = PSF1_GetFontHeight
+    LINE (8 + charCol * (fontW + 2), 31 + charRow * (fontH + 2))-(9 + fontW + charCol * (fontW + 2), 32 + fontH + charRow * (fontH + 2)), borderColor, B
     $CHECKING:ON
 END SUB
 
-
-' Return true if mouse is over any cell
-' Updates mxp & myp with position
-' This is used by the bitmap editor
-FUNCTION GetMouseOverCellPosition%% (mxp AS LONG, myp AS LONG)
+''' @brief Tests whether the mouse cursor lies over a pixel cell in the glyph editor grid.
+''' @param mouseCol Receives the hovered pixel column on hit.
+''' @param mouseRow Receives the hovered pixel row on hit.
+''' @return _TRUE when hovering a pixel cell, otherwise _FALSE.
+FUNCTION __App_GetMouseOverCellPosition (mouseCol AS LONG, mouseRow AS LONG) AS _BYTE
     $CHECKING:OFF
-    DIM AS LONG x, y, w, h, w1, h1
-    w = PSF1_GetFontWidth
-    h = PSF1_GetFontHeight
-    WHILE y < h
-        h1 = y * 14
+    DIM AS LONG x, y, fontW, fontH, offsetX, offsetY
+    fontW = PSF1_GetFontWidth
+    fontH = PSF1_GetFontHeight
+    y = 0
+    WHILE y < fontH
+        offsetY = y * 14
         x = 0
-        WHILE x < w
-            w1 = x * 14
-            IF PointCollidesWithRect(_MOUSEX, _MOUSEY, 8 + w1, 19 + h1, 22 + w1, 33 + h1) THEN
-                mxp = x
-                myp = y
-                GetMouseOverCellPosition = _TRUE
+        WHILE x < fontW
+            offsetX = x * 14
+            IF __App_PointInRect(_MOUSEX, _MOUSEY, 8 + offsetX, 19 + offsetY, 22 + offsetX, 33 + offsetY) THEN
+                mouseCol = x
+                mouseRow = y
+                __App_GetMouseOverCellPosition = _TRUE
                 EXIT FUNCTION
             END IF
             x = x + 1
@@ -1058,41 +1020,46 @@ FUNCTION GetMouseOverCellPosition%% (mxp AS LONG, myp AS LONG)
     $CHECKING:ON
 END FUNCTION
 
-
-' Draw the character cell selector using color c at (x, y)
-SUB DrawCellSelector (x AS LONG, y AS LONG, c AS _UNSIGNED LONG)
+''' @brief Draws the selection rectangle around a pixel cell in the glyph editor grid.
+''' @param cellCol Pixel column.
+''' @param cellRow Pixel row.
+''' @param borderColor Outline color.
+SUB __App_DrawCellSelector (cellCol AS LONG, cellRow AS LONG, borderColor AS _UNSIGNED LONG)
     $CHECKING:OFF
-    DIM w AS LONG: w = x * 14
-    DIM h AS LONG: h = y * 14
-    LINE (8 + w, 19 + h)-(22 + w, 33 + h), c, B
+    DIM offsetX AS LONG: offsetX = cellCol * 14
+    DIM offsetY AS LONG: offsetY = cellRow * 14
+    LINE (8 + offsetX, 19 + offsetY)-(22 + offsetX, 33 + offsetY), borderColor, B
     $CHECKING:ON
 END SUB
 
-
-' This draws a single character pixel block
-SUB DrawCharBit (ch AS _UNSIGNED _BYTE, x AS LONG, y AS LONG)
+''' @brief Draws a single magnified pixel cell for a glyph in the editor grid.
+''' @param character Glyph code point (0 to 255).
+''' @param cellCol Pixel column.
+''' @param cellRow Pixel row.
+SUB __App_DrawCharBit (character AS _UNSIGNED _BYTE, cellCol AS LONG, cellRow AS LONG)
     $CHECKING:OFF
-    DIM xp AS LONG: xp = 9 + x * 14
-    DIM yp AS LONG: yp = 20 + y * 14
-    IF PSF1_GetGlyphPixel(ch, x, y) THEN
-        LINE (xp, yp)-(xp + 12, yp + 12), Yellow, BF
+    DIM pixelX AS LONG: pixelX = 9 + cellCol * 14
+    DIM pixelY AS LONG: pixelY = 20 + cellRow * 14
+    IF PSF1_GetGlyphPixel(character, cellCol, cellRow) THEN
+        LINE (pixelX, pixelY)-(pixelX + 12, pixelY + 12), Yellow, BF
     ELSE
-        LINE (xp, yp)-(xp + 12, yp + 12), Navy, BF
+        LINE (pixelX, pixelY)-(pixelX + 12, pixelY + 12), Navy, BF
     END IF
     $CHECKING:ON
 END SUB
 
-
-' Draw the character bitmap for editing
-SUB DrawCharBitmap (ch AS _UNSIGNED _BYTE)
+''' @brief Draws all magnified pixel cells for a glyph in the editor grid.
+''' @param character Glyph code point (0 to 255).
+SUB __App_DrawCharBitmap (character AS _UNSIGNED _BYTE)
     $CHECKING:OFF
-    DIM AS LONG x, y, w, h
-    w = PSF1_GetFontWidth
-    h = PSF1_GetFontHeight
-    WHILE y < h
+    DIM AS LONG x, y, fontW, fontH
+    fontW = PSF1_GetFontWidth
+    fontH = PSF1_GetFontHeight
+    y = 0
+    WHILE y < fontH
         x = 0
-        WHILE x < w
-            DrawCharBit ch, x, y
+        WHILE x < fontW
+            __App_DrawCharBit character, x, y
             x = x + 1
         WEND
         y = y + 1
@@ -1100,73 +1067,81 @@ SUB DrawCharBitmap (ch AS _UNSIGNED _BYTE)
     $CHECKING:ON
 END SUB
 
-
-' This draws a grid of the same character for demo purpose on the edit screen
-SUB DrawDemo
+''' @brief Draws a repeated tile grid of the active glyph for visual preview in the editor.
+SUB __App_DrawDemo ()
     $CHECKING:OFF
-    DIM AS LONG x, y, w, h
-    w = PSF1_GetFontWidth
-    h = PSF1_GetFontHeight
+    SHARED __App_State AS __App_StateData
+
+    DIM AS LONG x, y, fontW, fontH
+    fontW = PSF1_GetFontWidth
+    fontH = PSF1_GetFontHeight
     COLOR White, Black
-    ' Draw the character on the right side using the font rending code
-    FOR y = 32 TO 32 + 12 * h STEP h
-        FOR x = 208 TO 208 + 13 * w STEP w
-            PSF1_DrawCharacter ubFontCharacter, x, y
-        NEXT
-    NEXT
+    FOR y = 32 TO 32 + 12 * fontH STEP fontH
+        FOR x = 208 TO 208 + 13 * fontW STEP fontW
+            PSF1_DrawCharacter __App_State.fontCharacter, x, y
+        NEXT x
+    NEXT y
     $CHECKING:ON
 END SUB
 
+''' @brief Draws a single-line box-drawing frame with an optional centered caption.
+''' @param leftCol Left column (1-based).
+''' @param topRow Top row (1-based).
+''' @param rightCol Right column (1-based).
+''' @param bottomRow Bottom row (1-based).
+''' @param caption Optional title displayed on the top border.
+SUB __App_DrawTextBox (leftCol AS LONG, topRow AS LONG, rightCol AS LONG, bottomRow AS LONG, caption AS STRING)
+    DIM innerWidth AS LONG: innerWidth = rightCol - leftCol - 1
 
-' Draw a box using box drawing characters and optionally puts a caption
-SUB DrawTextBox (l AS LONG, t AS LONG, r AS LONG, b AS LONG, sCaption AS STRING)
-    ' Calculate the "internal" box width
-    DIM inBoxWidth AS LONG: inBoxWidth = r - l - 1
+    ' Top border
+    DIM horizontalLine AS STRING: horizontalLine = STRING$(innerWidth, 196)
+    LOCATE topRow, leftCol: PRINT CHR$(218); horizontalLine; CHR$(191);
 
-    ' Draw the top line
-    DIM buffer196 AS STRING: buffer196 = STRING$(inBoxWidth, 196)
-    LOCATE t, l: PRINT CHR$(218); buffer196; CHR$(191);
+    ' Side borders
+    DIM blankRow AS STRING: blankRow = SPACE$(innerWidth)
+    DIM row AS LONG
+    FOR row = topRow + 1 TO bottomRow - 1
+        LOCATE row, leftCol: PRINT CHR$(179); blankRow; CHR$(179);
+    NEXT row
 
-    ' Draw the sides
-    DIM buffer32 AS STRING: buffer32 = SPACE$(inBoxWidth)
-    DIM i AS LONG: FOR i = t + 1 TO b - 1
-        LOCATE i, l: PRINT CHR$(179); buffer32; CHR$(179);
-    NEXT i
+    ' Bottom border
+    LOCATE bottomRow, leftCol: PRINT CHR$(192); horizontalLine; CHR$(217);
 
-    ' Draw the bottom line
-    LOCATE b, l: PRINT CHR$(192); buffer196; CHR$(217);
-
-    ' Set the caption if specified
-    IF LEN(sCaption) <> 0 THEN
+    ' Caption
+    IF LEN(caption) <> 0 THEN
         COLOR _BACKGROUNDCOLOR, _DEFAULTCOLOR ' reverse colors
-        LOCATE t, l + inBoxWidth \ 2 - LEN(sCaption) \ 2
-        PRINT _CHR_SPACE; sCaption; _CHR_SPACE;
-        COLOR _BACKGROUNDCOLOR, _DEFAULTCOLOR ' undo reverse
+        LOCATE topRow, leftCol + innerWidth \ 2 - LEN(caption) \ 2
+        PRINT _CHR_SPACE; caption; _CHR_SPACE;
+        COLOR _BACKGROUNDCOLOR, _DEFAULTCOLOR ' restore colors
     END IF
 END SUB
 
-
-' Point & box collision test for mouse
-FUNCTION PointCollidesWithRect%% (x AS LONG, y AS LONG, l AS LONG, t AS LONG, r AS LONG, b AS LONG)
+''' @brief Tests whether a point lies inside an inclusive rectangle.
+''' @param pointX Point X coordinate.
+''' @param pointY Point Y coordinate.
+''' @param leftX Left edge X coordinate.
+''' @param topY Top edge Y coordinate.
+''' @param rightX Right edge X coordinate.
+''' @param bottomY Bottom edge Y coordinate.
+''' @return _TRUE when the point is inside or on the border, otherwise _FALSE.
+FUNCTION __App_PointInRect (pointX AS LONG, pointY AS LONG, leftX AS LONG, topY AS LONG, rightX AS LONG, bottomY AS LONG) AS _BYTE
     $CHECKING:OFF
-    PointCollidesWithRect = (x >= l _ANDALSO x <= r _ANDALSO y >= t _ANDALSO y <= b)
+    __App_PointInRect = (pointX >= leftX _ANDALSO pointX <= rightX _ANDALSO pointY >= topY _ANDALSO pointY <= bottomY)
     $CHECKING:ON
 END FUNCTION
 
-
-' Sleeps until some keys or buttons are pressed
-SUB WaitInput
+''' @brief Blocks until a key press or mouse button press occurs.
+SUB __App_WaitInput ()
     DO
         WHILE _MOUSEINPUT
             IF _MOUSEBUTTON(1) _ORELSE _MOUSEBUTTON(2) _ORELSE _MOUSEBUTTON(3) THEN EXIT DO
         WEND
-        _LIMIT UPDATES_PER_SECOND
+        _LIMIT __APP_UPDATES_PER_SECOND
     LOOP WHILE _KEYHIT <= 0
 END SUB
 
-
-' Chear mouse and keyboard events
-SUB ClearInput
+''' @brief Drains pending mouse and keyboard input events.
+SUB __App_ClearInput ()
     WHILE _MOUSEINPUT
     WEND
     _KEYCLEAR

@@ -125,7 +125,7 @@ FUNCTION __Input_EvalNavRepeat (isHeld AS _BYTE, wasHeld AS _BYTE, nextTick AS _
 END FUNCTION
 
 ''' @brief Updates input manager internals, polling keyboard, mouse, gamepads, and window events.
-''' Run this once per frame in the main application loop.
+''' @note Run this once per frame in the main application loop.
 SUB Input_Update ()
     SHARED __Input AS __Input
 
