@@ -1,0 +1,151 @@
+name: Build & Package
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux-x64
+            os: ubuntu-latest
+            asset_pattern: "qb64pe_lnx-x64-*.tar.gz"
+            exe_ext: ""
+            archive_name: VGAFontEditor-linux-x64.tar.gz
+          - name: Windows-x64
+            os: windows-latest
+            asset_pattern: "qb64pe_win-x64-*.7z"
+            exe_ext: ".exe"
+            archive_name: VGAFontEditor-windows-x64.zip
+          - name: Windows-arm64
+            os: windows-11-arm
+            asset_pattern: "qb64pe_win-arm64-*.7z"
+            exe_ext: ".exe"
+            archive_name: VGAFontEditor-windows-arm64.zip
+          - name: macOS-arm64
+            os: macos-latest
+            asset_pattern: "qb64pe_osx-*.tar.gz"
+            exe_ext: ""
+            archive_name: VGAFontEditor-macos-arm64.tar.gz
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Verify release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version=${RELEASE_TAG#v}
+          version_info=${version//./,},0
+          app_source=$(tr -d '\r' < source/VGAFontEditor.bas)
+          ui_header=$(tr -d '\r' < source/EditorUI.bi)
+          for key in FILEVERSION PRODUCTVERSION; do
+            if ! grep -Fxq "\$VERSIONINFO:$key#=$version_info" <<< "$app_source"; then
+              echo "::error::$RELEASE_TAG does not match $key in source/VGAFontEditor.bas"
+              exit 1
+            fi
+          done
+          if ! grep -Fxq "CONST EDITOR_APP_VERSION = \"$version\"" <<< "$ui_header"; then
+            echo "::error::$RELEASE_TAG does not match EDITOR_APP_VERSION in source/EditorUI.bi"
+            exit 1
+          fi
+
+      - name: Download QB64-PE
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download -R QB64-Phoenix-Edition/QB64pe -p "${{ matrix.asset_pattern }}" --dir qb64_dl
+
+      - name: Extract & setup QB64-PE (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir qb64_src
+          tar -xzf qb64_dl/*.tar.gz -C qb64_src
+          setup_path=$(find qb64_src -name setup_lnx.sh -o -name setup_osx.command | head -n 1)
+          if [[ -z "$setup_path" ]]; then
+            echo 'QB64-PE setup script not found'
+            exit 1
+          fi
+          cd "$(dirname "$setup_path")"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update
+            chmod +x setup_lnx.sh
+            ./setup_lnx.sh 1
+          else
+            chmod +x setup_osx.command
+            ./setup_osx.command 1
+          fi
+          echo "QB64PE_PATH=$(pwd)" >> "$GITHUB_ENV"
+
+      - name: Extract QB64-PE (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Get-ChildItem qb64_dl -Filter '*.7z' | Select-Object -First 1
+          7z x $archive.FullName -oqb64_src
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $compiler = Get-ChildItem qb64_src -Recurse -File -Filter qb64pe.exe | Select-Object -First 1
+          if (-not $compiler) { throw 'QB64-PE compiler not found' }
+          "QB64PE_PATH=$($compiler.DirectoryName.Replace('\', '/'))" >> $env:GITHUB_ENV
+
+      - name: Build and test
+        id: build
+        shell: bash
+        run: |
+          make_cmd=make
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            make_cmd=mingw32-make
+            bundled_make="$QB64PE_PATH/internal/c/c_compiler/bin/mingw32-make.exe"
+            if [[ -f "$bundled_make" ]]; then
+              make_cmd="$bundled_make"
+            fi
+          fi
+          "$make_cmd" all
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            # Workaround: QB64-PE v4.8.1 backs _UPTIME with glfwGetTime(), which returns 0 without an X11 display.
+            if ! command -v xvfb-run >/dev/null 2>&1 || ! command -v xauth >/dev/null 2>&1; then
+              sudo apt-get install -y xvfb xauth
+            fi
+            xvfb-run -a -s "-screen 0 1024x768x24" "$make_cmd" test
+          else
+            "$make_cmd" test
+          fi
+
+      - name: Show QB64-PE compile log on failure
+        if: failure() && steps.build.outcome == 'failure'
+        shell: bash
+        run: |
+          find qb64_src -name compilelog.txt -print -exec cat {} \;
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p staging/VGAFontEditor
+          cp -r docs fonts screenshots source tests staging/VGAFontEditor/
+          cp VGAFontEditor${{ matrix.exe_ext }} Makefile LICENSE.txt README.md staging/VGAFontEditor/
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cd staging
+            7z a -tzip "../${{ matrix.archive_name }}" VGAFontEditor
+          else
+            chmod +x staging/VGAFontEditor/VGAFontEditor
+            tar -czf "${{ matrix.archive_name }}" -C staging VGAFontEditor
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: VGAFontEditor-${{ matrix.name }}
+          path: ${{ matrix.archive_name }}
+          if-no-files-found: error

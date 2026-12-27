@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+jobs:
+  build-release:
+    name: Build and test release
+    uses: ./.github/workflows/build.yml
+
+  create-release:
+    name: Create draft release
+    needs: build-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: VGAFontEditor-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create draft with generated release notes
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: VGA Font Editor ${{ github.ref_name }}
+          draft: true
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/VGAFontEditor-linux-x64.tar.gz
+            artifacts/VGAFontEditor-windows-x64.zip
+            artifacts/VGAFontEditor-windows-arm64.zip
+            artifacts/VGAFontEditor-macos-arm64.tar.gz

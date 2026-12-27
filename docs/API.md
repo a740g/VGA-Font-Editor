@@ -49,7 +49,7 @@ Copy only **2 files** into any QB64-PE project:
 
 ### Procedures
 
-```qb64
+```vb
 ' Lifecycle & creation
 DECLARE FUNCTION BitmapFont_Create (fontData AS BitmapFont, glyphW AS LONG, glyphH AS LONG) AS _BYTE
 DECLARE SUB BitmapFont_Clone (srcFont AS BitmapFont, dstFont AS BitmapFont)
@@ -125,37 +125,9 @@ DECLARE SUB BitmapFont_DrawStringEx (fontData AS BitmapFont, text AS STRING, x A
 - **Lazy software atlas:** `swAtlas` is allocated only on first call to `BitmapFont_EnsureSoftwareAtlas`, `BitmapFont_GetSoftwareAtlas`, or atlas-backed scaled rendering. Edits update only the modified glyph cell in place when `swAtlas` is already built and clean.
 - **Scaling & spacing:** `DrawStringEx` uses edge-aligned destination rectangles (`INT(x + i * pitch)` .. `INT(x + (i + 1) * pitch - letterGap) - 1`) so fractional scales never introduce 1-pixel gaps or overlapping columns. Pass `smooth = _FALSE` for crisp nearest-neighbor scaling or `_TRUE` for `_PUTIMAGE ..., _SMOOTH`.
 - **`_LOADFONT` probing, extensions & CP437 caveat:** `BitmapFont_Load` recognizes `.psf`, `.psfu`, `.bdf`, `.pcf`, `.ttf`, `.ttc`, `.otf`, `.otc`, `.pfa`, `.pfb`, `.cid`, `.pfr`, `.t42`, `.woff`, `.fon`, and `.fnt` (falling back to `BitmapFont_LoadRaw` if `_LOADFONT` fails on `.fnt`). Scalable formats (`.ttf`, `.ttc`, `.otf`, `.otc`, `.pfa`, `.pfb`, `.cid`, `.pfr`, `.t42`, `.woff`) skip probing and report `8..120`; bitmap formats probe `3..128` via `_LOADFONT(..., "MONOSPACE, DONTBLEND", fontIndex)`. `BitmapFont_ProbeFont` additionally probes 0-based collection face indexes `1..31`. `.psf`/`.psfu` headers are inspected directly: `meta.isPSF1Mode0` is `_TRUE` only for plain PSF1 (mode `0`, 256 glyphs, no Unicode mapping table). For PSF files containing a Unicode mapping table (`PSF1_MODEHASTAB`), QB64-PE maps `CHR$(0..255)` through CP437; non-CP437 codepoints may appear blank or remapped, and glyphs `256..511` in `MODE512` fonts are ignored.
-- **Smart atlas detection & pixel scalers:** `BitmapFont_Load` recognizes all 21 `_LOADIMAGE` extensions (`.png`, `.bmp`, `.dib`, `.gif`, `.qoi`, `.tga`, `.webp`, `.jpg`, `.jpeg`, `.jpe`, `.jfif`, `.pcx`, `.psd`, `.ico`, `.cur`, `.hdr`, `.pic`, `.pnm`, `.ppm`, `.pgm`, `.svg`). When `options.scaler` is non-zero (`BITMAPFONT_SCALER_SXBR2..HQ3XB`), `BitmapFont_ImportAtlas` passes the uppercase scaler name from `BitmapFont_GetScalerName` to `_LOADIMAGE`'s mode argument before extracting cells. When `gridCols = 0` and `gridRows = 0`, auto-detection tests `32×8` and `16×16`. When both divide cleanly, `32×8` is preferred if `16×16` would yield wider-than-tall cells (handling both `fntcol16` `256×H` sheets and `288×112` `mdacp437.png` while keeping `256×256` `sm_16x16.png` as `16×16`). `BITMAPFONT_BG_AUTO` checks for any pixel with alpha `< 255`, otherwise picks the most frequent outer-border RGB color.
+- **Smart atlas detection & pixel scalers:** `BitmapFont_Load` recognizes all 21 `_LOADIMAGE` extensions (`.png`, `.bmp`, `.dib`, `.gif`, `.qoi`, `.tga`, `.webp`, `.jpg`, `.jpeg`, `.jpe`, `.jfif`, `.pcx`, `.psd`, `.ico`, `.cur`, `.hdr`, `.pic`, `.pnm`, `.ppm`, `.pgm`, `.svg`). When `options.scaler` is non-zero (`BITMAPFONT_SCALER_SXBR2..HQ3XB`), `BitmapFont_ImportAtlas` checks opacity on the unscaled image first, loads the scaled image using the uppercase scaler name from `BitmapFont_GetScalerName`, strips spurious corner translucency produced by `SXBR2`/`SXBR3`/`SXBR4` when the unscaled source was opaque, and multiplies `cellOffsetX`/`cellOffsetY`/`cellPadX`/`cellPadY` (provided in unscaled pixels) by `BitmapFont_GetScalerFactor(options.scaler)` (`1..4`). When `gridCols = 0` and `gridRows = 0`, `BitmapFont_ImportAtlasImage` auto-detects `32×8` vs `16×16` against the unscaled dimensions (when divisible by the scale factor) so scaling never distorts aspect-ratio grid selection. When both divide cleanly, `32×8` is preferred if `16×16` would yield wider-than-tall cells (handling both `fntcol16` `256×H` sheets and `288×112` `mdacp437.png` while keeping `256×256` `sm_16x16.png` as `16×16`). `BITMAPFONT_BG_AUTO` checks for any pixel with alpha `< 255`, otherwise picks the most frequent outer-border RGB color.
 - **Raw VGA ROM dumps:** Any unrecognized file extension in `BitmapFont_Load` is routed directly to `BitmapFont_LoadRaw`. `BitmapFont_LoadRawMemory` accepts nonzero multiples of 256 bytes (heights `1..255`) and rejects plain-text Unicode mapping lists starting with `"U+00"` (such as `fonts/raw/*.256`).
 - **PSF1 export constraints:** Strictly requires `glyphW = 8` and `1 <= glyphH <= 255` (always 256 glyphs, mode `0`, no Unicode table). Returns `BITMAPFONT_ERR_WIDTH_NOT_8` or `BITMAPFONT_ERR_HEIGHT_RANGE` instead of silently modifying glyphs.
 - **BDF 2.1 export (`BitmapFont_EncodeBDF` / `BitmapFont_SaveBDF`):** Writes LF-delimited BDF 2.1 text for any valid 256-glyph font (`glyphW >= 1`, `glyphH >= 1`) using `CHARSET_REGISTRY "ISO10646"` and `CHARSET_ENCODING "1"`. Each glyph `0..255` is emitted with `ENCODING <_MAPUNICODE(g)>` so all 256 CP437 characters round-trip accurately through QB64-PE's `_LOADFONT`.
 - **Lossless atlas export:** `_SAVEIMAGE` lets `fileName`'s extension override `requirements$`. `BitmapFont_SaveAtlasImage` therefore validates **both** the format string and file extension against the lossless allowlist (`PNG`, `BMP`, `GIF`, `QOI`, `TGA`, `WEBP`), rejecting lossy formats (`JPG`, etc.) and extension mismatches.
-- **Editor `Open` / `Save` / `Save As...` rules:** `Browse fonts/...` lists all files under `fonts/` recursively with no extension filter. `Save` (`Ctrl+S`) saves directly only for plain PSF1 (`.psf`, `meta.isPSF1Mode0` and still `8 × 1..255`), lossless atlas images (`PNG`, `BMP`, `GIF`, `QOI`, `TGA`, `WEBP` using the layout from Open or last `Save As...`, white foreground on transparent/black), or `.bdf` files previously saved by VGA Font Editor; otherwise it redirects to `Save As...`.
-
----
-
-## Other Overhauled Modules
-
-- [`source/TUI.bi`](../source/TUI.bi) / [`source/TUI.bm`](../source/TUI.bm) — Immediate-mode TUI adapted for 32-bpp ARGB graphics with cell-to-pixel surface binding (`TUI_SetSurface`), Audio/MIDI widgets removed, cell-space click hit-testing fix, `&` mnemonic accelerator support (Alt-revealed highlights/underlines, always shown in open popup menus, `TUI_StripAccel`, `Alt+key` menu bar switching, plain-key popup selection, and `TUI_Label`/`TUI_Panel` focus-next forwarding), single canonical APIs without `*Ex` suffixes (plus `TUI_ToggleButtonColor` for custom-colored toggles), pure label-less `[x .. x + w - 1]` `TUI_Slider` (with configurable `stepSize`), `TUI_ProgressBar`, and editable `TUI_NumberSpinner` widgets, plus `TUI_Label`, `TUI_StatusBar`, `TUI_MenuBar`, `TUI_MenuPopup`, `TUI_Checkbox`, and `TUI_TextInput`.
-- [`source/Input.bi`](../source/Input.bi) / [`source/Input.bm`](../source/Input.bm) — Unified keyboard, mouse, controller, window, and drag-and-drop (`Input_HasDroppedFiles`, `Input_GetDroppedFileCount`, `Input_GetDroppedFile`) input polling.
-- [`source/EditorUI.bi`](../source/EditorUI.bi) / [`source/EditorUI.bm`](../source/EditorUI.bm) — Editor layout, empty-state starfield + cached ANSI logo (`ANSIPrint.bi`/`.bm`), and modal dialogs.
-
----
-
-## PSF1 File Format
-
-The PSF1 ([PC Screen Font](https://en.wikipedia.org/wiki/PC_Screen_Font)) files written by `BitmapFont_SavePSF1` consist of a 4-byte header followed by the raw 256-glyph MSB-first bitmap (`256 * glyphH` bytes):
-
-```text
-+--------------------------------------------+
-| PSF1_MAGIC0 0x36 (1 byte)                  |
-+--------------------------------------------+
-| PSF1_MAGIC1 0x04 (1 byte)                  |
-+--------------------------------------------+
-| MODE        0x00 (1 byte; no Unicode map)  |
-+--------------------------------------------+
-| FONT HEIGHT 1..255 (1 byte)                |
-+--------------------------------------------+
-| 256 glyphs * FONT HEIGHT bytes (MSB-first) |
-+--------------------------------------------+
-```
+- **Editor `Open` / `Save` / `Save As...` rules:** `Browse fonts/...` lists all files under `fonts/` recursively with no extension filter. When the active font has unsaved edits, `Discard unsaved changes?` is prompted before opening `_OPENFILEDIALOG$`, the New Font modal, the Font Browser modal, or drag-and-drop import (cancelling a later dialog leaves the current font open and dirty). `Save` (`Ctrl+S`) saves directly only for plain PSF1 (`.psf`, `meta.isPSF1Mode0` and still `8 × 1..255`), lossless atlas images (`PNG`, `BMP`, `GIF`, `QOI`, `TGA`, `WEBP` using the layout from Open or last `Save As...`, white foreground on transparent/black), or `.bdf` files previously saved by VGA Font Editor; otherwise it redirects to `Save As...` with a safe default extension (`.psf` for `8 × 1..255`, `.bdf` otherwise — never suggesting non-saveable extensions such as `.ttf`, `.otf`, `.psfu`, or lossy images).
