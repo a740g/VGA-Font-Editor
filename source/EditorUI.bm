@@ -399,15 +399,15 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
     TUI_Panel 61, 2, 54, 31, editTitle, _FALSE, _TRUE
     TUI_Panel 61, 33, 54, 12, "Tiled Preview (4x4)", _FALSE, _TRUE
 
-    TUI_Panel 115, 2, 46, 26, "Tools", _FALSE, _TRUE
-    TUI_Panel 115, 28, 46, 17, "Live Preview", _FALSE, _TRUE
+    TUI_Panel 115, 2, 46, 25, "Tools", _FALSE, _TRUE
+    TUI_Panel 115, 27, 46, 18, "Live Preview", _FALSE, _TRUE
 
     ' --- Left Top: 16x16 Glyph Sheet ---
     DIM AS LONG cellW, cellH, gridX, gridY
     DIM AS LONG localX, localY
     DIM AS _BYTE pressedL, downL, pressedR, downR
     DIM hoverGlyph AS LONG: hoverGlyph = -1
-    EditorUI_DrawGlyphSheet edState.activeFont, TUI_CellToPixelX(2) + 4, TUI_CellToPixelY(3), 56 * 8, 29 * 16, TUI_THEME_TEXT_BRIGHT_FG, &HFF0D1117~&, edState.selectedGlyph, -1, cellW, cellH, gridX, gridY
+    EditorUI_DrawGlyphSheet edState.activeFont, TUI_CellToPixelX(3), TUI_CellToPixelY(3), 56 * 8, 29 * 16, TUI_THEME_TEXT_BRIGHT_FG, &HFF0D1117~&, edState.selectedGlyph, -1, cellW, cellH, gridX, gridY
 
     IF cellW > 0 _ANDALSO cellH > 0 THEN
         IF TUI_Canvas(gridX, gridY, 16 * cellW, 16 * cellH, localX, localY, pressedL, downL, pressedR, downR) THEN
@@ -452,20 +452,20 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
 
     TUI_Label 3, 38, 56, "Glyph : #" + _TRIM$(STR$(edState.selectedGlyph)) + " (0x" + RIGHT$("0" + HEX$(edState.selectedGlyph), 2) + ")   Pixel: (" + _TRIM$(STR$(edState.cursorX)) + ", " + _TRIM$(STR$(edState.cursorY)) + ")", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
 
-    IF TUI_Button(3, 40, 14, "< Bac&k", _FALSE) THEN
+    IF TUI_Button(3, 40, 15, "< Bac&k", _FALSE) THEN
         edState.selectedGlyph = (edState.selectedGlyph + 255) AND 255
     END IF
     TUI_SetLastControlHelp "Select the previous glyph (wraps 0 to 255)."
-    IF TUI_Button(18, 40, 14, "Ne&xt >", _FALSE) THEN
+    IF TUI_Button(19, 40, 15, "Ne&xt >", _FALSE) THEN
         edState.selectedGlyph = (edState.selectedGlyph + 1) AND 255
     END IF
     TUI_SetLastControlHelp "Select the next glyph (wraps 255 to 0)."
-    IF TUI_Button(33, 40, 24, "Load Built-in CP&437", _FALSE) THEN act = EDITOR_ACT_BUILTIN_GLYPH
+    IF TUI_Button(35, 40, 24, "Load Built-in CP&437", _FALSE) THEN act = EDITOR_ACT_BUILTIN_GLYPH
     TUI_SetLastControlHelp "Copy QB64-PE's matching built-in CP437 glyph into this slot."
 
     ' --- Middle Top: Zoomed Glyph Editor ---
     DIM edAreaX AS LONG: edAreaX = TUI_CellToPixelX(62) + 4
-    DIM edAreaY AS LONG: edAreaY = TUI_CellToPixelY(3)
+    DIM edAreaY AS LONG: edAreaY = TUI_CellToPixelY(3) + 2
     DIM edAreaW AS LONG: edAreaW = 52 * 8 - 8
     DIM edAreaH AS LONG: edAreaH = 29 * 16 - 4
 
@@ -558,7 +558,7 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
 
     ' --- Middle Bottom: 4x4 Tiled Preview ---
     DIM tileAreaX AS LONG: tileAreaX = TUI_CellToPixelX(62) + 8
-    DIM tileAreaY AS LONG: tileAreaY = TUI_CellToPixelY(34)
+    DIM tileAreaY AS LONG: tileAreaY = TUI_CellToPixelY(34) + 2
     DIM tileAreaW AS LONG: tileAreaW = 52 * 8 - 16
     DIM tileAreaH AS LONG: tileAreaH = 10 * 16 - 4
     DIM tileScale AS SINGLE: tileScale = _MIN(CSNG(tileAreaW) / (gw * 4!), CSNG(tileAreaH) / (gh * 4!))
@@ -581,76 +581,76 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
         TUI_SetLastControlHelp "4x4 tiled preview of the active glyph for checking seamless edges and spacing."
     END IF
 
-    ' --- Right Top: Tools ---
+    ' --- Right Top: Tools (interior cols 117..158 = 42 cols, center gutter cols 137..138) ---
     IF TUI_Button(117, 3, 13, "&Clear", _FALSE) THEN act = EDITOR_ACT_CLEAR
     TUI_SetLastControlHelp "Clear all pixels in the active glyph (Del)."
-    IF TUI_Button(131, 3, 13, "F&ill", _FALSE) THEN act = EDITOR_ACT_FILL
+    IF TUI_Button(131, 3, 14, "F&ill", _FALSE) THEN act = EDITOR_ACT_FILL
     TUI_SetLastControlHelp "Fill all pixels in the active glyph (Ins)."
-    IF TUI_Button(145, 3, 13, "I&nvert", _FALSE) THEN act = EDITOR_ACT_INVERT
+    IF TUI_Button(146, 3, 13, "I&nvert", _FALSE) THEN act = EDITOR_ACT_INVERT
     TUI_SetLastControlHelp "Invert ON/OFF pixels in the active glyph (I)."
 
     IF TUI_Button(117, 6, 20, "Fli&p H", _FALSE) THEN act = EDITOR_ACT_FLIP_H
     TUI_SetLastControlHelp "Mirror the active glyph horizontally (H)."
-    IF TUI_Button(138, 6, 20, "F&lip V", _FALSE) THEN act = EDITOR_ACT_FLIP_V
+    IF TUI_Button(139, 6, 20, "F&lip V", _FALSE) THEN act = EDITOR_ACT_FLIP_V
     TUI_SetLastControlHelp "Mirror the active glyph vertically (V)."
 
     IF TUI_Button(117, 9, 9, CHR$(17), _FALSE) THEN act = EDITOR_ACT_SHIFT_L
     TUI_SetLastControlHelp "Shift active glyph left 1 pixel (Shift+Left)."
-    IF TUI_Button(127, 9, 9, CHR$(16), _FALSE) THEN act = EDITOR_ACT_SHIFT_R
+    IF TUI_Button(128, 9, 9, CHR$(16), _FALSE) THEN act = EDITOR_ACT_SHIFT_R
     TUI_SetLastControlHelp "Shift active glyph right 1 pixel (Shift+Right)."
-    IF TUI_Button(138, 9, 9, CHR$(30), _FALSE) THEN act = EDITOR_ACT_SHIFT_U
+    IF TUI_Button(139, 9, 9, CHR$(30), _FALSE) THEN act = EDITOR_ACT_SHIFT_U
     TUI_SetLastControlHelp "Shift active glyph up 1 pixel (Shift+Up)."
-    IF TUI_Button(149, 9, 9, CHR$(31), _FALSE) THEN act = EDITOR_ACT_SHIFT_D
+    IF TUI_Button(150, 9, 9, CHR$(31), _FALSE) THEN act = EDITOR_ACT_SHIFT_D
     TUI_SetLastControlHelp "Shift active glyph down 1 pixel (Shift+Down)."
 
     IF TUI_Button(117, 12, 20, "Hori&z Line", _FALSE) THEN act = EDITOR_ACT_LINE_H
     TUI_SetLastControlHelp "Draw a horizontal line through the cursor row (Shift+H)."
-    IF TUI_Button(138, 12, 20, "Ve&rt Line", _FALSE) THEN act = EDITOR_ACT_LINE_V
+    IF TUI_Button(139, 12, 20, "Ve&rt Line", _FALSE) THEN act = EDITOR_ACT_LINE_V
     TUI_SetLastControlHelp "Draw a vertical line through the cursor column (Shift+V)."
 
     DIM pasteDisabled AS _BYTE: pasteDisabled = (edState.glyphClipboardW <> gw _ORELSE edState.glyphClipboardH <> gh)
     IF TUI_Button(117, 15, 13, "Cu&t", _FALSE) THEN act = EDITOR_ACT_CUT
     TUI_SetLastControlHelp "Copy active glyph to clipboard and clear it (Ctrl+X)."
-    IF TUI_Button(131, 15, 13, "Cop&y", _FALSE) THEN act = EDITOR_ACT_COPY
+    IF TUI_Button(131, 15, 14, "Cop&y", _FALSE) THEN act = EDITOR_ACT_COPY
     TUI_SetLastControlHelp "Copy active glyph bitmap to clipboard (Ctrl+C)."
-    IF TUI_Button(145, 15, 13, "P&aste", pasteDisabled) THEN act = EDITOR_ACT_PASTE
+    IF TUI_Button(146, 15, 13, "P&aste", pasteDisabled) THEN act = EDITOR_ACT_PASTE
     TUI_SetLastControlHelp "Paste clipboard bitmap into active glyph (Ctrl+V)."
 
     IF TUI_Button(117, 18, 20, "&Undo", edState.undoPos <= 1) THEN act = EDITOR_ACT_UNDO
     TUI_SetLastControlHelp "Undo the last edit or paint stroke (Ctrl+Z)."
-    IF TUI_Button(138, 18, 20, "Re&do", edState.undoPos >= edState.undoCount) THEN act = EDITOR_ACT_REDO
+    IF TUI_Button(139, 18, 20, "Re&do", edState.undoPos >= edState.undoCount) THEN act = EDITOR_ACT_REDO
     TUI_SetLastControlHelp "Redo the last undone edit (Ctrl+Y)."
 
     IF TUI_Checkbox(117, 22, "&Wrap shift", edState.wrapShift, _FALSE) THEN edState.wrapShift = NOT edState.wrapShift
     TUI_SetLastControlHelp "When enabled, shifting wraps pixels around edges instead of clipping."
-    IF TUI_Checkbox(117, 24, "Center/&baseline guides", edState.showGuides, _FALSE) THEN edState.showGuides = NOT edState.showGuides
+    IF TUI_Checkbox(117, 23, "Center/&baseline guides", edState.showGuides, _FALSE) THEN edState.showGuides = NOT edState.showGuides
     TUI_SetLastControlHelp "Show vertical center and horizontal baseline reference lines in editor."
-    IF TUI_Checkbox(117, 26, "&Gridlines", edState.showGridLines, _FALSE) THEN edState.showGridLines = NOT edState.showGridLines
+    IF TUI_Checkbox(117, 24, "&Gridlines", edState.showGridLines, _FALSE) THEN edState.showGridLines = NOT edState.showGridLines
     TUI_SetLastControlHelp "Draw 1px separators between magnified pixels (when cell size >= 5 px)."
 
-    ' --- Right Bottom: Live Scaled Preview ---
-    IF TUI_ToggleButton(117, 29, 7, "&1x", edState.previewScale = 1, _FALSE) THEN edState.previewScale = 1
+    ' --- Right Bottom: Live Scaled Preview (interior cols 117..158 = 42 cols, aligned to Tools gutter) ---
+    IF TUI_ToggleButton(117, 28, 6, "&1x", edState.previewScale = 1, _FALSE) THEN edState.previewScale = 1
     TUI_SetLastControlHelp "Render live preview text at native 1x scale."
-    IF TUI_ToggleButton(125, 29, 7, "&2x", edState.previewScale = 2, _FALSE) THEN edState.previewScale = 2
+    IF TUI_ToggleButton(124, 28, 6, "&2x", edState.previewScale = 2, _FALSE) THEN edState.previewScale = 2
     TUI_SetLastControlHelp "Render live preview text at 2x scale."
-    IF TUI_ToggleButton(133, 29, 7, "&3x", edState.previewScale = 3, _FALSE) THEN edState.previewScale = 3
+    IF TUI_ToggleButton(131, 28, 6, "&3x", edState.previewScale = 3, _FALSE) THEN edState.previewScale = 3
     TUI_SetLastControlHelp "Render live preview text at 3x scale."
-    IF TUI_Button(144, 29, 14, "F&5 Full", _FALSE) THEN act = EDITOR_ACT_PREVIEW
+    IF TUI_Button(139, 28, 20, "F&5 Full", _FALSE) THEN act = EDITOR_ACT_PREVIEW
     TUI_SetLastControlHelp "Open full-screen font preview window (F5)."
 
     IF TUI_Checkbox(117, 32, "S&mooth scaling", edState.previewSmooth, _FALSE) THEN edState.previewSmooth = NOT edState.previewSmooth
     TUI_SetLastControlHelp "Apply bilinear filtering (_SMOOTH) when scaling preview text."
-    TUI_Label 117, 33, 41, "&Sample text:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    TUI_Label 117, 33, 42, "&Sample text:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
 
     DIM submitted AS _BYTE
     DIM dummyChanged AS _BYTE
-    dummyChanged = TUI_TextInput(117, 34, 41, edState.sampleText, 80, submitted)
+    dummyChanged = TUI_TextInput(117, 34, 42, edState.sampleText, 80, submitted)
     TUI_SetLastControlHelp "Click to edit preview sample text (Esc or Enter finishes typing)."
 
     DIM pvX AS LONG: pvX = TUI_CellToPixelX(117)
-    DIM pvY AS LONG: pvY = TUI_CellToPixelY(36)
-    DIM pvW AS LONG: pvW = 41 * 8
-    DIM pvH AS LONG: pvH = 8 * 16 - 4
+    DIM pvY AS LONG: pvY = TUI_CellToPixelY(35) + 8
+    DIM pvW AS LONG: pvW = 42 * 8
+    DIM pvH AS LONG: pvH = 8 * 16
     LINE (pvX, pvY)-(pvX + pvW - 1, pvY + pvH - 1), &HFF0D1117~&, BF
 
     DIM sCanvas AS LONG: sCanvas = _NEWIMAGE(pvW, pvH, 32)
