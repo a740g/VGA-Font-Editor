@@ -491,6 +491,50 @@ SUB Test_InitialAndDisabledFocus ()
     TEST_CHECK_FALSE TUI_Shortcut(TUI_KEY_F1, TUI_MOD_NONE), "TUI_Shortcut blocked while prevMenuOpen"
     TUI_End
 
+    ' Backward focus transfer via click or __TUI_SetFocus (e.g. Alt+W from Height back to Width spinner) must stick across TUI_End
+    TUI_SetModalState _TRUE, 1, 1, 40, 14
+    TUI_Begin
+    TUI_ModalBegin
+    DIM spW AS LONG: spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", 8, 3, 32, 1) ' ID 1
+    DIM spH AS LONG: spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", 16, 4, 64, 1) ' ID 2
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK __TUI.focusedId = 1, "modal starts focused on Width spinner"
+
+    ' Simulate moving focus to Height (ID 2), then clicking Width's [-] button at cell (17, 3)
+    TUI_Begin
+    __TUI.focusedId = 2
+    __TUI.hasNavFocus = _TRUE
+    __TUI.mouseClickedL = _TRUE
+    Vector2f_Set 17, 3, __TUI.mousePos
+    Vector2f_Set 17, 3, __TUI.mouseDownCell
+    Vector2f_Set 17, 3, __TUI.mouseUpCell
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK spW = 7, "backward click on Width [-] decrements value"
+    TEST_CHECK __TUI.focusedId = 1, "backward click on Width spinner sticks after TUI_End"
+
+    ' Simulate Alt+W accelerator focusing ID 1 after ID 1 registered while focusedId was 2
+    TUI_Begin
+    __TUI.focusedId = 2
+    __TUI.hasNavFocus = _TRUE
+    __TUI.mouseClickedL = _FALSE
+    TUI_ModalBegin
+    __TUI.widgetCount = __TUI.widgetCount + 1
+    __TUI_RegisterFocusable 1, _FALSE
+    __TUI_SetFocus 1, _TRUE
+    __TUI.widgetCount = __TUI.widgetCount + 1
+    __TUI_RegisterFocusable 2, _FALSE
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK __TUI.focusedId = 1, "backward __TUI_SetFocus (Alt+W) sticks after TUI_End"
+    TEST_CHECK __TUI.hasNavFocus, "backward __TUI_SetFocus keeps nav focus active"
+
+    TUI_SetModalState _FALSE, 0, 0, 0, 0
+
     _FREEIMAGE surf
     TEST_CASE_END
 END SUB

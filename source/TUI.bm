@@ -123,7 +123,7 @@ FUNCTION TUI_TabBarEx (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2
                 __TUI.hotId = thisId
                 IF __TUI.mousePressedL THEN
                     __TUI.activeId = thisId
-                    __TUI.focusedId = thisId
+                    __TUI_SetFocus thisId, _FALSE
                 END IF
             END IF
 
@@ -265,7 +265,7 @@ FUNCTION TUI_TabBarEx (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2
 
     IF pendingFocusTab >= 1 _ANDALSO pendingFocusTab <= tabCount THEN
         IF tabWidgetIds(pendingFocusTab) > 0 THEN
-            __TUI.focusedId = tabWidgetIds(pendingFocusTab)
+            __TUI_SetFocus tabWidgetIds(pendingFocusTab), _TRUE
         END IF
     END IF
 
@@ -580,7 +580,7 @@ FUNCTION TUI_ListViewEx (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS 
             END IF
 
             IF isRowHovered _ANDALSO __TUI.mousePressedL THEN
-                __TUI.focusedId = thisId
+                __TUI_SetFocus thisId, _FALSE
             END IF
 
             IF isRowHovered _ANDALSO (__TUI.activeId = 0 _ORELSE (__TUI.activeId = thisId _ANDALSO __TUI.activePart <> __TUI_PART_THUMB_V)) _ANDALSO TUI_IsMouseClickedInBounds(rowBounds) THEN
@@ -1114,6 +1114,18 @@ SUB __TUI_RegisterFocusable (thisId AS LONG, isTextInput AS _BYTE)
     END IF
 END SUB
 
+''' @brief Moves focus to an enabled widget ID during the current frame and marks it valid so TUI_End keeps it.
+''' @param targetId Widget ID claiming focus.
+''' @param setNavFocus _TRUE to engage keyboard navigation focus ring, _FALSE to leave hasNavFocus unchanged.
+SUB __TUI_SetFocus (targetId AS LONG, setNavFocus AS _BYTE)
+    SHARED __TUI AS __TUI_Context
+    __TUI.focusedId = targetId
+    __TUI.focusValidThisFrame = _TRUE
+    __TUI.nextFocusableId = targetId
+    __TUI.prevFocusableId = targetId
+    IF setNavFocus THEN __TUI.hasNavFocus = _TRUE
+END SUB
+
 ''' @brief Internal helper rendering text at 1-based cell coordinates with the bound UI font and background fill.
 ''' @param cellX 1-based character column.
 ''' @param cellY 1-based character row.
@@ -1585,7 +1597,7 @@ FUNCTION TUI_ButtonEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isDisabl
         ' Mouse press down captures active state
         IF __TUI.mousePressedL THEN
             __TUI.activeId = thisId
-            __TUI.focusedId = thisId
+            __TUI_SetFocus thisId, _FALSE
         END IF
     END IF
 
@@ -1606,8 +1618,7 @@ FUNCTION TUI_ButtonEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isDisabl
 
     IF NOT isClicked _ANDALSO __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
         isClicked = _TRUE
-        __TUI.focusedId = thisId
-        __TUI.hasNavFocus = _TRUE
+        __TUI_SetFocus thisId, _TRUE
         isFocused = _TRUE
     END IF
     DIM hasFocusRing AS _BYTE: hasFocusRing = (isFocused _ANDALSO __TUI.hasNavFocus)
@@ -1682,7 +1693,7 @@ FUNCTION TUI_ToggleButtonColorEx (x AS LONG, y AS LONG, w AS LONG, text AS STRIN
         __TUI.hotId = thisId
         IF __TUI.mousePressedL THEN
             __TUI.activeId = thisId
-            __TUI.focusedId = thisId
+            __TUI_SetFocus thisId, _FALSE
         END IF
     END IF
 
@@ -1701,8 +1712,7 @@ FUNCTION TUI_ToggleButtonColorEx (x AS LONG, y AS LONG, w AS LONG, text AS STRIN
 
     IF NOT isClicked _ANDALSO __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
         isClicked = _TRUE
-        __TUI.focusedId = thisId
-        __TUI.hasNavFocus = _TRUE
+        __TUI_SetFocus thisId, _TRUE
         isFocused = _TRUE
     END IF
     DIM hasFocusRing AS _BYTE: hasFocusRing = (isFocused _ANDALSO __TUI.hasNavFocus)
@@ -1781,8 +1791,7 @@ FUNCTION TUI_ProgressBar (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, max
     DIM accelKey AS LONG, accelPos AS LONG
     __TUI_ParseAccel label, dispLabel, accelKey, accelPos
     IF __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
-        __TUI.focusedId = thisId
-        __TUI.hasNavFocus = _TRUE
+        __TUI_SetFocus thisId, _TRUE
     END IF
 
     DIM labelLen AS LONG: labelLen = LEN(dispLabel)
@@ -1815,7 +1824,7 @@ FUNCTION TUI_ProgressBar (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, max
         __TUI.hotId = thisId
         IF __TUI.mousePressedL _ORELSE TUI_IsMouseClickedInBounds(b) THEN
             __TUI.activeId = thisId
-            __TUI.focusedId = thisId
+            __TUI_SetFocus thisId, _FALSE
         END IF
     END IF
 
@@ -2028,8 +2037,7 @@ FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, minVal A
     DIM accelKey AS LONG, accelPos AS LONG
     __TUI_ParseAccel label, dispLabel, accelKey, accelPos
     IF __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
-        __TUI.focusedId = thisId
-        __TUI.hasNavFocus = _TRUE
+        __TUI_SetFocus thisId, _TRUE
     END IF
 
     DIM labelLen AS LONG: labelLen = LEN(dispLabel)
@@ -2052,7 +2060,7 @@ FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, minVal A
         __TUI.hotId = thisId
         IF __TUI.mousePressedL _ORELSE TUI_IsMouseClickedInBounds(b) THEN
             __TUI.activeId = thisId
-            __TUI.focusedId = thisId
+            __TUI_SetFocus thisId, _FALSE
             DIM pressX AS LONG: pressX = INT(__TUI.mousePos.x)
             IF pressX = xStepL THEN
                 __TUI.activePart = __TUI_PART_STEP_DEC ' Left stepper
@@ -2481,7 +2489,7 @@ FUNCTION TUI_ScrollBarVEx (x AS LONG, y AS LONG, h AS LONG, offset AS LONG, page
         END IF
 
         IF isBarHovered _ANDALSO __TUI.mousePressedL THEN
-            __TUI.focusedId = thisId
+            __TUI_SetFocus thisId, _FALSE
             __TUI.activeId = thisId
             DIM pY AS LONG: pY = INT(__TUI.mousePos.y)
             IF pY = y THEN
@@ -2724,7 +2732,7 @@ FUNCTION TUI_ScrollBarHEx (x AS LONG, y AS LONG, w AS LONG, offset AS LONG, page
         END IF
 
         IF isBarHovered _ANDALSO __TUI.mousePressedL THEN
-            __TUI.focusedId = thisId
+            __TUI_SetFocus thisId, _FALSE
             __TUI.activeId = thisId
             DIM pX AS LONG: pX = INT(__TUI.mousePos.x)
             IF pX = x THEN
@@ -3240,7 +3248,7 @@ FUNCTION TUI_Checkbox (x AS LONG, y AS LONG, text AS STRING, isChecked AS _BYTE,
         __TUI.hotId = thisId
         IF __TUI.mousePressedL THEN
             __TUI.activeId = thisId
-            __TUI.focusedId = thisId
+            __TUI_SetFocus thisId, _FALSE
         END IF
     END IF
 
@@ -3259,8 +3267,7 @@ FUNCTION TUI_Checkbox (x AS LONG, y AS LONG, text AS STRING, isChecked AS _BYTE,
 
     IF NOT toggled _ANDALSO __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
         toggled = _TRUE
-        __TUI.focusedId = thisId
-        __TUI.hasNavFocus = _TRUE
+        __TUI_SetFocus thisId, _TRUE
         isFocused = _TRUE
     END IF
 
@@ -3315,8 +3322,7 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, label AS STRING, curVal AS LON
     DIM accelKey AS LONG, accelPos AS LONG
     __TUI_ParseAccel label, dispLabel, accelKey, accelPos
     IF __TUI_MatchAccel(accelKey, _TRUE, _FALSE) THEN
-        __TUI.focusedId = thisId
-        __TUI.hasNavFocus = _TRUE
+        __TUI_SetFocus thisId, _TRUE
     END IF
 
     IF LEN(dispLabel) > 0 THEN
@@ -3349,11 +3355,11 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, label AS STRING, curVal AS LON
 
     IF hoverDec _ANDALSO __TUI.mouseClickedL THEN
         newVal = _CLAMP(newVal - safeStep, minVal, maxVal)
-        __TUI.focusedId = thisId
+        __TUI_SetFocus thisId, _FALSE
         TUI_ConsumeClick
     ELSEIF hoverInc _ANDALSO __TUI.mouseClickedL THEN
         newVal = _CLAMP(newVal + safeStep, minVal, maxVal)
-        __TUI.focusedId = thisId
+        __TUI_SetFocus thisId, _FALSE
         TUI_ConsumeClick
     END IF
 
@@ -3422,9 +3428,8 @@ FUNCTION TUI_TextInput (x AS LONG, y AS LONG, w AS LONG, text AS STRING, maxLen 
 
     IF NOT __TUI_IsInputBlocked THEN
         IF isHover _ANDALSO __TUI.mousePressedL THEN
-            __TUI.focusedId = thisId
+            __TUI_SetFocus thisId, _TRUE
             __TUI.activeTextInputId = thisId
-            __TUI.hasNavFocus = _TRUE
         ELSEIF NOT isHover _ANDALSO __TUI.mousePressedL _ANDALSO __TUI.activeTextInputId = thisId THEN
             __TUI.activeTextInputId = 0
         END IF
