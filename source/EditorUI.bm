@@ -315,7 +315,7 @@ FUNCTION EditorUI_DrawMenuBar (edState AS Editor_State) AS LONG
             count = 1
     END SELECT
 
-    DIM choice AS LONG: choice = TUI_MenuPopupEx(titleCols(edState.openMenu), 2, items(), count, edState.menuSelIdx, disabledMask)
+    DIM choice AS LONG: choice = TUI_MenuPopup(titleCols(edState.openMenu), 2, items(), count, edState.menuSelIdx, disabledMask)
     IF choice = 0 _ANDALSO edState.menuSelIdx >= 1 _ANDALSO edState.menuSelIdx <= count THEN
         IF items(edState.menuSelIdx) <> "-" _ANDALSO (disabledMask AND _SHL(1~&, edState.menuSelIdx - 1)) = 0 THEN
             TUI_SetHelp itemHelps(edState.menuSelIdx)
@@ -388,19 +388,19 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
     LINE (0, 16)-(EDITOR_SCREEN_W - 1, EDITOR_SCREEN_H - 17), TUI_THEME_SURFACE_BG, BF
 
     ' Outer 3-column panels
-    TUI_Panel 1, 2, 60, 31, "Glyphs (16x16 = 256)", _FALSE
-    TUI_Panel 1, 33, 60, 12, "Font Info", _FALSE
+    TUI_Panel 1, 2, 60, 31, "Glyphs (16x16 = 256)", _FALSE, _TRUE
+    TUI_Panel 1, 33, 60, 12, "Font Info", _FALSE, _TRUE
 
     DIM gChar AS STRING
     IF edState.selectedGlyph >= 32 _ANDALSO edState.selectedGlyph <= 126 THEN
         gChar = " '" + CHR$(edState.selectedGlyph) + "'"
     END IF
     DIM editTitle AS STRING: editTitle = "Edit #" + _TRIM$(STR$(edState.selectedGlyph)) + " (0x" + RIGHT$("0" + HEX$(edState.selectedGlyph), 2) + ")" + gChar
-    TUI_Panel 61, 2, 54, 31, editTitle, _FALSE
-    TUI_Panel 61, 33, 54, 12, "Tiled Preview (4x4)", _FALSE
+    TUI_Panel 61, 2, 54, 31, editTitle, _FALSE, _TRUE
+    TUI_Panel 61, 33, 54, 12, "Tiled Preview (4x4)", _FALSE, _TRUE
 
-    TUI_Panel 115, 2, 46, 26, "Tools", _FALSE
-    TUI_Panel 115, 28, 46, 17, "Live Preview", _FALSE
+    TUI_Panel 115, 2, 46, 26, "Tools", _FALSE, _TRUE
+    TUI_Panel 115, 28, 46, 17, "Live Preview", _FALSE, _TRUE
 
     ' --- Left Top: 16x16 Glyph Sheet ---
     DIM AS LONG cellW, cellH, gridX, gridY
@@ -452,15 +452,15 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
 
     TUI_Label 3, 38, 56, "Glyph : #" + _TRIM$(STR$(edState.selectedGlyph)) + " (0x" + RIGHT$("0" + HEX$(edState.selectedGlyph), 2) + ")   Pixel: (" + _TRIM$(STR$(edState.cursorX)) + ", " + _TRIM$(STR$(edState.cursorY)) + ")", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
 
-    IF TUI_Button(3, 40, 14, "< Bac&k") THEN
+    IF TUI_Button(3, 40, 14, "< Bac&k", _FALSE) THEN
         edState.selectedGlyph = (edState.selectedGlyph + 255) AND 255
     END IF
     TUI_SetLastControlHelp "Select the previous glyph (wraps 0 to 255)."
-    IF TUI_Button(18, 40, 14, "Ne&xt >") THEN
+    IF TUI_Button(18, 40, 14, "Ne&xt >", _FALSE) THEN
         edState.selectedGlyph = (edState.selectedGlyph + 1) AND 255
     END IF
     TUI_SetLastControlHelp "Select the next glyph (wraps 255 to 0)."
-    IF TUI_Button(33, 40, 24, "Load Built-in CP&437") THEN act = EDITOR_ACT_BUILTIN_GLYPH
+    IF TUI_Button(33, 40, 24, "Load Built-in CP&437", _FALSE) THEN act = EDITOR_ACT_BUILTIN_GLYPH
     TUI_SetLastControlHelp "Copy QB64-PE's matching built-in CP437 glyph into this slot."
 
     ' --- Middle Top: Zoomed Glyph Editor ---
@@ -582,43 +582,43 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
     END IF
 
     ' --- Right Top: Tools ---
-    IF TUI_Button(117, 3, 13, "&Clear") THEN act = EDITOR_ACT_CLEAR
+    IF TUI_Button(117, 3, 13, "&Clear", _FALSE) THEN act = EDITOR_ACT_CLEAR
     TUI_SetLastControlHelp "Clear all pixels in the active glyph (Del)."
-    IF TUI_Button(131, 3, 13, "F&ill") THEN act = EDITOR_ACT_FILL
+    IF TUI_Button(131, 3, 13, "F&ill", _FALSE) THEN act = EDITOR_ACT_FILL
     TUI_SetLastControlHelp "Fill all pixels in the active glyph (Ins)."
-    IF TUI_Button(145, 3, 13, "I&nvert") THEN act = EDITOR_ACT_INVERT
+    IF TUI_Button(145, 3, 13, "I&nvert", _FALSE) THEN act = EDITOR_ACT_INVERT
     TUI_SetLastControlHelp "Invert ON/OFF pixels in the active glyph (I)."
 
-    IF TUI_Button(117, 6, 20, "Fli&p H") THEN act = EDITOR_ACT_FLIP_H
+    IF TUI_Button(117, 6, 20, "Fli&p H", _FALSE) THEN act = EDITOR_ACT_FLIP_H
     TUI_SetLastControlHelp "Mirror the active glyph horizontally (H)."
-    IF TUI_Button(138, 6, 20, "F&lip V") THEN act = EDITOR_ACT_FLIP_V
+    IF TUI_Button(138, 6, 20, "F&lip V", _FALSE) THEN act = EDITOR_ACT_FLIP_V
     TUI_SetLastControlHelp "Mirror the active glyph vertically (V)."
 
-    IF TUI_Button(117, 9, 9, CHR$(17)) THEN act = EDITOR_ACT_SHIFT_L
+    IF TUI_Button(117, 9, 9, CHR$(17), _FALSE) THEN act = EDITOR_ACT_SHIFT_L
     TUI_SetLastControlHelp "Shift active glyph left 1 pixel (Shift+Left)."
-    IF TUI_Button(127, 9, 9, CHR$(16)) THEN act = EDITOR_ACT_SHIFT_R
+    IF TUI_Button(127, 9, 9, CHR$(16), _FALSE) THEN act = EDITOR_ACT_SHIFT_R
     TUI_SetLastControlHelp "Shift active glyph right 1 pixel (Shift+Right)."
-    IF TUI_Button(138, 9, 9, CHR$(30)) THEN act = EDITOR_ACT_SHIFT_U
+    IF TUI_Button(138, 9, 9, CHR$(30), _FALSE) THEN act = EDITOR_ACT_SHIFT_U
     TUI_SetLastControlHelp "Shift active glyph up 1 pixel (Shift+Up)."
-    IF TUI_Button(149, 9, 9, CHR$(31)) THEN act = EDITOR_ACT_SHIFT_D
+    IF TUI_Button(149, 9, 9, CHR$(31), _FALSE) THEN act = EDITOR_ACT_SHIFT_D
     TUI_SetLastControlHelp "Shift active glyph down 1 pixel (Shift+Down)."
 
-    IF TUI_Button(117, 12, 20, "Hori&z Line") THEN act = EDITOR_ACT_LINE_H
+    IF TUI_Button(117, 12, 20, "Hori&z Line", _FALSE) THEN act = EDITOR_ACT_LINE_H
     TUI_SetLastControlHelp "Draw a horizontal line through the cursor row (Shift+H)."
-    IF TUI_Button(138, 12, 20, "Ve&rt Line") THEN act = EDITOR_ACT_LINE_V
+    IF TUI_Button(138, 12, 20, "Ve&rt Line", _FALSE) THEN act = EDITOR_ACT_LINE_V
     TUI_SetLastControlHelp "Draw a vertical line through the cursor column (Shift+V)."
 
     DIM pasteDisabled AS _BYTE: pasteDisabled = (edState.glyphClipboardW <> gw _ORELSE edState.glyphClipboardH <> gh)
-    IF TUI_Button(117, 15, 13, "Cu&t") THEN act = EDITOR_ACT_CUT
+    IF TUI_Button(117, 15, 13, "Cu&t", _FALSE) THEN act = EDITOR_ACT_CUT
     TUI_SetLastControlHelp "Copy active glyph to clipboard and clear it (Ctrl+X)."
-    IF TUI_Button(131, 15, 13, "Cop&y") THEN act = EDITOR_ACT_COPY
+    IF TUI_Button(131, 15, 13, "Cop&y", _FALSE) THEN act = EDITOR_ACT_COPY
     TUI_SetLastControlHelp "Copy active glyph bitmap to clipboard (Ctrl+C)."
-    IF TUI_ButtonEx(145, 15, 13, "P&aste", pasteDisabled) THEN act = EDITOR_ACT_PASTE
+    IF TUI_Button(145, 15, 13, "P&aste", pasteDisabled) THEN act = EDITOR_ACT_PASTE
     TUI_SetLastControlHelp "Paste clipboard bitmap into active glyph (Ctrl+V)."
 
-    IF TUI_ButtonEx(117, 18, 20, "&Undo", edState.undoPos <= 1) THEN act = EDITOR_ACT_UNDO
+    IF TUI_Button(117, 18, 20, "&Undo", edState.undoPos <= 1) THEN act = EDITOR_ACT_UNDO
     TUI_SetLastControlHelp "Undo the last edit or paint stroke (Ctrl+Z)."
-    IF TUI_ButtonEx(138, 18, 20, "Re&do", edState.undoPos >= edState.undoCount) THEN act = EDITOR_ACT_REDO
+    IF TUI_Button(138, 18, 20, "Re&do", edState.undoPos >= edState.undoCount) THEN act = EDITOR_ACT_REDO
     TUI_SetLastControlHelp "Redo the last undone edit (Ctrl+Y)."
 
     IF TUI_Checkbox(117, 22, "&Wrap shift", edState.wrapShift, _FALSE) THEN edState.wrapShift = NOT edState.wrapShift
@@ -629,13 +629,13 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
     TUI_SetLastControlHelp "Draw 1px separators between magnified pixels (when cell size >= 5 px)."
 
     ' --- Right Bottom: Live Scaled Preview ---
-    IF TUI_ToggleButton(117, 29, 7, "&1x", edState.previewScale = 1) THEN edState.previewScale = 1
+    IF TUI_ToggleButton(117, 29, 7, "&1x", edState.previewScale = 1, _FALSE) THEN edState.previewScale = 1
     TUI_SetLastControlHelp "Render live preview text at native 1x scale."
-    IF TUI_ToggleButton(125, 29, 7, "&2x", edState.previewScale = 2) THEN edState.previewScale = 2
+    IF TUI_ToggleButton(125, 29, 7, "&2x", edState.previewScale = 2, _FALSE) THEN edState.previewScale = 2
     TUI_SetLastControlHelp "Render live preview text at 2x scale."
-    IF TUI_ToggleButton(133, 29, 7, "&3x", edState.previewScale = 3) THEN edState.previewScale = 3
+    IF TUI_ToggleButton(133, 29, 7, "&3x", edState.previewScale = 3, _FALSE) THEN edState.previewScale = 3
     TUI_SetLastControlHelp "Render live preview text at 3x scale."
-    IF TUI_Button(144, 29, 14, "F&5 Full") THEN act = EDITOR_ACT_PREVIEW
+    IF TUI_Button(144, 29, 14, "F&5 Full", _FALSE) THEN act = EDITOR_ACT_PREVIEW
     TUI_SetLastControlHelp "Open full-screen font preview window (F5)."
 
     IF TUI_Checkbox(117, 32, "S&mooth scaling", edState.previewSmooth, _FALSE) THEN edState.previewSmooth = NOT edState.previewSmooth
@@ -810,20 +810,22 @@ SUB __EditorUI_ModalNewFont (edState AS Editor_State, outConfirmCode AS _BYTE)
     CONST MH& = 19&
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
-    TUI_Panel MX, MY, MW, MH, "New Font", _TRUE
+    TUI_Panel MX, MY, MW, MH, "New Font", _TRUE, _TRUE
     TUI_ModalBegin
 
-    edState.newW = TUI_NumberSpinner(MX + 4, MY + 3, "Glyph &Width :", edState.newW, EDITOR_GLYPH_W_MIN, EDITOR_GLYPH_W_MAX, 1)
+    TUI_Label MX + 4, MY + 3, 14, "Glyph &Width :", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    edState.newW = TUI_NumberSpinner(MX + 18, MY + 3, 11, edState.newW, EDITOR_GLYPH_W_MIN, EDITOR_GLYPH_W_MAX, 1)
     TUI_SetLastControlHelp "Set glyph width (3..32). Click value to type, scroll wheel, or Left/Right."
-    edState.newH = TUI_NumberSpinner(MX + 4, MY + 5, "Glyph &Height:", edState.newH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX, 1)
+    TUI_Label MX + 4, MY + 5, 14, "Glyph &Height:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    edState.newH = TUI_NumberSpinner(MX + 18, MY + 5, 11, edState.newH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX, 1)
     TUI_SetLastControlHelp "Set glyph height (4..64). Click value to type, scroll wheel, or Left/Right."
 
     TUI_Label MX + 4, MY + 7, 40, "Presets:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
-    IF TUI_Button(MX + 4, MY + 8, 12, "8x&8") THEN edState.newW = 8: edState.newH = 8
+    IF TUI_Button(MX + 4, MY + 8, 12, "8x&8", _FALSE) THEN edState.newW = 8: edState.newH = 8
     TUI_SetLastControlHelp "Set dimensions to classic 8x8 CGA/EGA font."
-    IF TUI_Button(MX + 18, MY + 8, 12, "8x1&4") THEN edState.newW = 8: edState.newH = 14
+    IF TUI_Button(MX + 18, MY + 8, 12, "8x1&4", _FALSE) THEN edState.newW = 8: edState.newH = 14
     TUI_SetLastControlHelp "Set dimensions to classic 8x14 EGA font."
-    IF TUI_Button(MX + 32, MY + 8, 12, "8x1&6") THEN edState.newW = 8: edState.newH = 16
+    IF TUI_Button(MX + 32, MY + 8, 12, "8x1&6", _FALSE) THEN edState.newW = 8: edState.newH = 16
     TUI_SetLastControlHelp "Set dimensions to classic 8x16 VGA font."
 
     IF TUI_Checkbox(MX + 4, MY + 12, "&Populate with built-in CP437 glyphs", edState.newFillBuiltin, _FALSE) THEN
@@ -831,9 +833,9 @@ SUB __EditorUI_ModalNewFont (edState AS Editor_State, outConfirmCode AS _BYTE)
     END IF
     TUI_SetLastControlHelp "Seed all 256 slots from QB64-PE's built-in CP437 font."
 
-    IF TUI_Button(MX + 8, MY + 14, 14, "&Create") THEN outConfirmCode = EDITOR_MODAL_NEW
+    IF TUI_Button(MX + 8, MY + 14, 14, "&Create", _FALSE) THEN outConfirmCode = EDITOR_MODAL_NEW
     TUI_SetLastControlHelp "Create the new font and open it in the editor."
-    IF TUI_Button(MX + 26, MY + 14, 14, "C&ancel") THEN edState.modalId = EDITOR_MODAL_NONE
+    IF TUI_Button(MX + 26, MY + 14, 14, "C&ancel", _FALSE) THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Close this dialog without creating a font (Esc)."
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
@@ -881,7 +883,7 @@ SUB __EditorUI_ModalOpenAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
     END IF
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
-    TUI_Panel MX, MY, MW, MH, "Open Bitmap Atlas", _TRUE
+    TUI_Panel MX, MY, MW, MH, "Open Bitmap Atlas", _TRUE, _TRUE
     TUI_ModalBegin
 
     TUI_Label MX + 2, MY + 2, 104, "File: " + Pathname_GetFileName(edState.impPath), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
@@ -908,33 +910,38 @@ SUB __EditorUI_ModalOpenAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
     END IF
 
     TUI_Label RX, MY + 7, 45, "Grid Layout:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
-    IF TUI_ToggleButton(RX, MY + 8, 13, "&Auto", edState.impOpts.gridCols = 0 _ANDALSO edState.impOpts.gridRows = 0) THEN
+    IF TUI_ToggleButton(RX, MY + 8, 13, "&Auto", edState.impOpts.gridCols = 0 _ANDALSO edState.impOpts.gridRows = 0, _FALSE) THEN
         edState.impOpts.gridCols = 0: edState.impOpts.gridRows = 0: edState.impNeedsRefresh = _TRUE
     END IF
     TUI_SetLastControlHelp "Auto-detect 16x16 vs 32x8 grid layout from image dimensions."
-    IF TUI_ToggleButton(RX + 16, MY + 8, 13, "&16x16", edState.impOpts.gridCols = 16 _ANDALSO edState.impOpts.gridRows = 16) THEN
+    IF TUI_ToggleButton(RX + 16, MY + 8, 13, "&16x16", edState.impOpts.gridCols = 16 _ANDALSO edState.impOpts.gridRows = 16, _FALSE) THEN
         edState.impOpts.gridCols = 16: edState.impOpts.gridRows = 16: edState.impNeedsRefresh = _TRUE
     END IF
     TUI_SetLastControlHelp "Force 16 columns by 16 rows (256 cells)."
-    IF TUI_ToggleButton(RX + 32, MY + 8, 13, "&32x8", edState.impOpts.gridCols = 32 _ANDALSO edState.impOpts.gridRows = 8) THEN
+    IF TUI_ToggleButton(RX + 32, MY + 8, 13, "&32x8", edState.impOpts.gridCols = 32 _ANDALSO edState.impOpts.gridRows = 8, _FALSE) THEN
         edState.impOpts.gridCols = 32: edState.impOpts.gridRows = 8: edState.impNeedsRefresh = _TRUE
     END IF
     TUI_SetLastControlHelp "Force 32 columns by 8 rows (256 cells)."
 
     DIM v AS LONG
-    v = TUI_NumberSpinner(RX, MY + 12, "Offset &X  :", edState.impOpts.cellOffsetX, 0, 128, 1)
+    TUI_Label RX, MY + 12, 12, "Offset &X  :", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    v = TUI_NumberSpinner(RX + 12, MY + 12, 11, edState.impOpts.cellOffsetX, 0, 128, 1)
     TUI_SetLastControlHelp "Left margin in pixels before cell (0,0)."
     IF v <> edState.impOpts.cellOffsetX THEN edState.impOpts.cellOffsetX = v: edState.impNeedsRefresh = _TRUE
-    v = TUI_NumberSpinner(RX, MY + 14, "Offset &Y  :", edState.impOpts.cellOffsetY, 0, 128, 1)
+    TUI_Label RX, MY + 14, 12, "Offset &Y  :", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    v = TUI_NumberSpinner(RX + 12, MY + 14, 11, edState.impOpts.cellOffsetY, 0, 128, 1)
     TUI_SetLastControlHelp "Top margin in pixels before cell (0,0)."
     IF v <> edState.impOpts.cellOffsetY THEN edState.impOpts.cellOffsetY = v: edState.impNeedsRefresh = _TRUE
-    v = TUI_NumberSpinner(RX, MY + 16, "&Pad X     :", edState.impOpts.cellPadX, 0, 32, 1)
+    TUI_Label RX, MY + 16, 12, "&Pad X     :", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    v = TUI_NumberSpinner(RX + 12, MY + 16, 11, edState.impOpts.cellPadX, 0, 32, 1)
     TUI_SetLastControlHelp "Horizontal pixel gap between adjacent glyph cells."
     IF v <> edState.impOpts.cellPadX THEN edState.impOpts.cellPadX = v: edState.impNeedsRefresh = _TRUE
-    v = TUI_NumberSpinner(RX, MY + 18, "Pa&d Y     :", edState.impOpts.cellPadY, 0, 32, 1)
+    TUI_Label RX, MY + 18, 12, "Pa&d Y     :", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    v = TUI_NumberSpinner(RX + 12, MY + 18, 11, edState.impOpts.cellPadY, 0, 32, 1)
     TUI_SetLastControlHelp "Vertical pixel gap between adjacent glyph rows."
     IF v <> edState.impOpts.cellPadY THEN edState.impOpts.cellPadY = v: edState.impNeedsRefresh = _TRUE
-    v = TUI_NumberSpinner(RX, MY + 20, "&First Cell:", edState.impOpts.firstGlyph, 0, 255, 1)
+    TUI_Label RX, MY + 20, 12, "&First Cell:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    v = TUI_NumberSpinner(RX + 12, MY + 20, 11, edState.impOpts.firstGlyph, 0, 255, 1)
     TUI_SetLastControlHelp "Starting cell index extracted into glyph slot 0."
     IF v <> edState.impOpts.firstGlyph THEN edState.impOpts.firstGlyph = v: edState.impNeedsRefresh = _TRUE
 
@@ -946,7 +953,7 @@ SUB __EditorUI_ModalOpenAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
         CASE BITMAPFONT_BG_BOTTOM_RIGHT: bgLabel = "&BG: Bot-Right"
         CASE BITMAPFONT_BG_CUSTOM: bgLabel = "&BG: Black"
     END SELECT
-    IF TUI_Button(RX, MY + 22, 22, bgLabel) THEN
+    IF TUI_Button(RX, MY + 22, 22, bgLabel, _FALSE) THEN
         edState.impOpts.bgMode = (edState.impOpts.bgMode + 1) MOD 5
         IF edState.impOpts.bgMode = BITMAPFONT_BG_CUSTOM THEN edState.impOpts.bgColor = &HFF000000~&
         edState.impNeedsRefresh = _TRUE
@@ -955,18 +962,20 @@ SUB __EditorUI_ModalOpenAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
 
     DIM scalerDisp AS STRING: scalerDisp = BitmapFont_GetScalerName(edState.impOpts.scaler)
     IF LEN(scalerDisp) = 0 THEN scalerDisp = "NONE"
-    IF TUI_Button(RX + 23, MY + 22, 22, "Scale&r: " + scalerDisp) THEN
+    IF TUI_Button(RX + 23, MY + 22, 22, "Scale&r: " + scalerDisp, _FALSE) THEN
         edState.impOpts.scaler = (edState.impOpts.scaler + 1) MOD BITMAPFONT_SCALER_COUNT
         edState.impNeedsReloadImg = _TRUE
     END IF
     TUI_SetLastControlHelp "Cycle built-in _LOADIMAGE pixel scaler (NONE, SXBR2..4, MMPX2, HQ2X/3X)."
 
-    DIM thr AS SINGLE: thr = TUI_Slider(RX, MY + 26, 45, CSNG(edState.impOpts.threshold), 1!, 255!, "&THR")
+    TUI_Label RX, MY + 26, 4, "&THR", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    DIM thr AS SINGLE: thr = TUI_Slider(RX + 4, MY + 26, 37, CSNG(edState.impOpts.threshold), 1!, 255!, 1!)
     TUI_SetLastControlHelp "Foreground/background cutoff threshold (1..255)."
     IF INT(thr) <> edState.impOpts.threshold THEN
         edState.impOpts.threshold = INT(thr)
         edState.impNeedsRefresh = _TRUE
     END IF
+    TUI_Label RX + 42, MY + 26, 3, RIGHT$("   " + _TRIM$(STR$(edState.impOpts.threshold)), 3), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
 
     IF TUI_Checkbox(RX, MY + 28, "In&vert foreground/background", edState.impOpts.invertPolarity, _FALSE) THEN
         edState.impOpts.invertPolarity = NOT edState.impOpts.invertPolarity
@@ -974,9 +983,9 @@ SUB __EditorUI_ModalOpenAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
     END IF
     TUI_SetLastControlHelp "Invert extracted bitmap polarity (swap foreground and background)."
 
-    IF TUI_ButtonEx(RX, MY + 30, 22, "&Open", NOT edState.impLastOk) THEN outConfirmCode = EDITOR_MODAL_OPEN_ATLAS
+    IF TUI_Button(RX, MY + 30, 22, "&Open", NOT edState.impLastOk) THEN outConfirmCode = EDITOR_MODAL_OPEN_ATLAS
     TUI_SetLastControlHelp "Open the previewed glyphs in the editor."
-    IF TUI_Button(RX + 23, MY + 30, 22, "&Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
+    IF TUI_Button(RX + 23, MY + 30, 22, "&Cancel", _FALSE) THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Cancel opening this atlas and close dialog (Esc)."
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
@@ -1004,7 +1013,7 @@ SUB __EditorUI_ModalOpenFont (edState AS Editor_State, outConfirmCode AS _BYTE)
     END IF
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
-    TUI_Panel MX, MY, MW, MH, "Open Font (_LOADFONT)", _TRUE
+    TUI_Panel MX, MY, MW, MH, "Open Font (_LOADFONT)", _TRUE, _TRUE
     TUI_ModalBegin
 
     TUI_Label MX + 2, MY + 2, 96, "File: " + Pathname_GetFileName(edState.impPath), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
@@ -1028,7 +1037,8 @@ SUB __EditorUI_ModalOpenFont (edState AS Editor_State, outConfirmCode AS _BYTE)
 
     DIM ctrlY AS LONG: ctrlY = MY + 8
     IF edState.lfMaxIndex > 0 THEN
-        DIM newIdx AS LONG: newIdx = TUI_NumberSpinner(RX, ctrlY, "Font Inde&x:", edState.lfOpts.fontIndex, 0, edState.lfMaxIndex, 1)
+        TUI_Label RX, ctrlY, 12, "Font Inde&x:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+        DIM newIdx AS LONG: newIdx = TUI_NumberSpinner(RX + 12, ctrlY, 11, edState.lfOpts.fontIndex, 0, edState.lfMaxIndex, 1)
         TUI_SetLastControlHelp "Select face index inside this font collection (0.." + _TRIM$(STR$(edState.lfMaxIndex)) + ")."
         IF newIdx <> edState.lfOpts.fontIndex THEN
             edState.lfOpts.fontIndex = newIdx
@@ -1047,7 +1057,8 @@ SUB __EditorUI_ModalOpenFont (edState AS Editor_State, outConfirmCode AS _BYTE)
         DIM hMin AS LONG: hMin = _MAX(EDITOR_GLYPH_H_MIN, edState.lfMinSize)
         DIM hMax AS LONG: hMax = _MIN(EDITOR_GLYPH_H_MAX, edState.lfMaxSize)
         IF hMin > hMax THEN hMin = EDITOR_GLYPH_H_MIN: hMax = EDITOR_GLYPH_H_MAX
-        DIM newH AS LONG: newH = TUI_NumberSpinner(RX, ctrlY, "&Height    :", edState.lfOpts.requestedHeight, hMin, hMax, 1)
+        TUI_Label RX, ctrlY, 12, "&Height    :", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+        DIM newH AS LONG: newH = TUI_NumberSpinner(RX + 12, ctrlY, 11, edState.lfOpts.requestedHeight, hMin, hMax, 1)
         TUI_SetLastControlHelp "Requested pixel height passed to _LOADFONT (" + _TRIM$(STR$(hMin)) + ".." + _TRIM$(STR$(hMax)) + ")."
         IF newH <> edState.lfOpts.requestedHeight THEN
             edState.lfOpts.requestedHeight = newH
@@ -1057,12 +1068,14 @@ SUB __EditorUI_ModalOpenFont (edState AS Editor_State, outConfirmCode AS _BYTE)
         TUI_Label RX, ctrlY, 39, "Height     : " + _TRIM$(STR$(edState.lfOpts.requestedHeight)) + " px (fixed)", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
     END IF
 
-    DIM thr AS SINGLE: thr = TUI_Slider(RX, ctrlY + 3, 39, CSNG(edState.lfOpts.threshold), 1!, 255!, "&THR")
+    TUI_Label RX, ctrlY + 3, 4, "&THR", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    DIM thr AS SINGLE: thr = TUI_Slider(RX + 4, ctrlY + 3, 31, CSNG(edState.lfOpts.threshold), 1!, 255!, 1!)
     TUI_SetLastControlHelp "Brightness cutoff used when rasterizing glyphs to 1-bit monochrome."
     IF INT(thr) <> edState.lfOpts.threshold THEN
         edState.lfOpts.threshold = INT(thr)
         edState.lfNeedsRefresh = _TRUE
     END IF
+    TUI_Label RX + 36, ctrlY + 3, 3, RIGHT$("   " + _TRIM$(STR$(edState.lfOpts.threshold)), 3), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
 
     IF TUI_Checkbox(RX, ctrlY + 6, "Clip to &ascender (_FONTHEIGHT)", edState.lfOpts.clipToAscender, _FALSE) THEN
         edState.lfOpts.clipToAscender = NOT edState.lfOpts.clipToAscender
@@ -1074,9 +1087,9 @@ SUB __EditorUI_ModalOpenFont (edState AS Editor_State, outConfirmCode AS _BYTE)
     TUI_Label RX, ctrlY + 10, 39, "through CP437 for fonts that include", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
     TUI_Label RX, ctrlY + 11, 39, "a Unicode table. Review preview above.", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
 
-    IF TUI_ButtonEx(RX, MY + 29, 18, "&Open", NOT edState.lfLastOk) THEN outConfirmCode = EDITOR_MODAL_OPEN_FONT
+    IF TUI_Button(RX, MY + 29, 18, "&Open", NOT edState.lfLastOk) THEN outConfirmCode = EDITOR_MODAL_OPEN_FONT
     TUI_SetLastControlHelp "Open the previewed 256 glyphs in the editor."
-    IF TUI_Button(RX + 21, MY + 29, 18, "&Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
+    IF TUI_Button(RX + 21, MY + 29, 18, "&Cancel", _FALSE) THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Cancel opening this font and close dialog (Esc)."
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
@@ -1114,7 +1127,7 @@ SUB __EditorUI_ModalSavePSF1Conv (edState AS Editor_State, outConfirmCode AS _BY
     END IF
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
-    TUI_Panel MX, MY, MW, MH, modalTitle, _TRUE
+    TUI_Panel MX, MY, MW, MH, modalTitle, _TRUE, _TRUE
     TUI_ModalBegin
 
     IF LEN(edState.psfPendingPath) > 0 THEN
@@ -1127,16 +1140,17 @@ SUB __EditorUI_ModalSavePSF1Conv (edState AS Editor_State, outConfirmCode AS _BY
     EditorUI_DrawGlyphSheet edState.previewFont, TUI_CellToPixelX(MX + 2), TUI_CellToPixelY(MY + 4), 44 * 8, 23 * 16, TUI_THEME_TEXT_BRIGHT_FG, &HFF0D1117~&, -1, -1, cw, ch, gx, gy
 
     DIM RX AS LONG: RX = MX + 49
-    IF TUI_ToggleButton(RX, MY + 5, 19, "Crop / &Pad", edState.psfConvMode = 0) THEN
+    IF TUI_ToggleButton(RX, MY + 5, 19, "Crop / &Pad", edState.psfConvMode = 0, _FALSE) THEN
         edState.psfConvMode = 0: edState.psfNeedsRefresh = _TRUE
     END IF
     TUI_SetLastControlHelp "Resize canvas to 8 px wide by cropping or padding without scaling."
-    IF TUI_ToggleButton(RX + 21, MY + 5, 19, "&Resample", edState.psfConvMode = 1) THEN
+    IF TUI_ToggleButton(RX + 21, MY + 5, 19, "&Resample", edState.psfConvMode = 1, _FALSE) THEN
         edState.psfConvMode = 1: edState.psfNeedsRefresh = _TRUE
     END IF
     TUI_SetLastControlHelp "Scale glyphs to 8 px wide using box-area coverage resampling."
 
-    DIM nh AS LONG: nh = TUI_NumberSpinner(RX, MY + 9, "&Height (4..64):", edState.psfTargetH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX, 1)
+    TUI_Label RX, MY + 9, 16, "&Height (4..64):", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    DIM nh AS LONG: nh = TUI_NumberSpinner(RX + 16, MY + 9, 11, edState.psfTargetH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX, 1)
     TUI_SetLastControlHelp "Target glyph height in pixels (4..64)."
     IF nh <> edState.psfTargetH THEN
         edState.psfTargetH = nh
@@ -1145,24 +1159,26 @@ SUB __EditorUI_ModalSavePSF1Conv (edState AS Editor_State, outConfirmCode AS _BY
 
     IF edState.psfConvMode = 0 THEN
         TUI_Label RX, MY + 12, 40, "Horizontal Alignment:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
-        IF TUI_ToggleButton(RX, MY + 13, 12, "&Left", edState.psfAlignX = BITMAPFONT_ALIGN_LEFT) THEN edState.psfAlignX = BITMAPFONT_ALIGN_LEFT: edState.psfNeedsRefresh = _TRUE
+        IF TUI_ToggleButton(RX, MY + 13, 12, "&Left", edState.psfAlignX = BITMAPFONT_ALIGN_LEFT, _FALSE) THEN edState.psfAlignX = BITMAPFONT_ALIGN_LEFT: edState.psfNeedsRefresh = _TRUE
         TUI_SetLastControlHelp "Align source glyphs to the left edge when cropping or padding."
-        IF TUI_ToggleButton(RX + 14, MY + 13, 12, "C&enter", edState.psfAlignX = BITMAPFONT_ALIGN_CENTER) THEN edState.psfAlignX = BITMAPFONT_ALIGN_CENTER: edState.psfNeedsRefresh = _TRUE
+        IF TUI_ToggleButton(RX + 14, MY + 13, 12, "C&enter", edState.psfAlignX = BITMAPFONT_ALIGN_CENTER, _FALSE) THEN edState.psfAlignX = BITMAPFONT_ALIGN_CENTER: edState.psfNeedsRefresh = _TRUE
         TUI_SetLastControlHelp "Center source glyphs horizontally when cropping or padding."
-        IF TUI_ToggleButton(RX + 28, MY + 13, 12, "Ri&ght", edState.psfAlignX = BITMAPFONT_ALIGN_RIGHT) THEN edState.psfAlignX = BITMAPFONT_ALIGN_RIGHT: edState.psfNeedsRefresh = _TRUE
+        IF TUI_ToggleButton(RX + 28, MY + 13, 12, "Ri&ght", edState.psfAlignX = BITMAPFONT_ALIGN_RIGHT, _FALSE) THEN edState.psfAlignX = BITMAPFONT_ALIGN_RIGHT: edState.psfNeedsRefresh = _TRUE
         TUI_SetLastControlHelp "Align source glyphs to the right edge when cropping or padding."
     ELSE
-        DIM thr AS SINGLE: thr = TUI_Slider(RX, MY + 13, 40, CSNG(edState.psfThreshold), 1!, 255!, "&THR")
+        TUI_Label RX, MY + 13, 4, "&THR", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+        DIM thr AS SINGLE: thr = TUI_Slider(RX + 4, MY + 13, 32, CSNG(edState.psfThreshold), 1!, 255!, 1!)
         TUI_SetLastControlHelp "Coverage cutoff threshold for resampled pixels (1..255)."
         IF INT(thr) <> edState.psfThreshold THEN
             edState.psfThreshold = INT(thr)
             edState.psfNeedsRefresh = _TRUE
         END IF
+        TUI_Label RX + 37, MY + 13, 3, RIGHT$("   " + _TRIM$(STR$(edState.psfThreshold)), 3), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
     END IF
 
-    IF TUI_Button(RX, MY + 24, 19, confirmLabel) THEN outConfirmCode = EDITOR_MODAL_SAVE_PSF1
+    IF TUI_Button(RX, MY + 24, 19, confirmLabel, _FALSE) THEN outConfirmCode = EDITOR_MODAL_SAVE_PSF1
     TUI_SetLastControlHelp "Apply conversion and proceed with saving or resizing."
-    IF TUI_Button(RX + 21, MY + 24, 19, "&Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
+    IF TUI_Button(RX + 21, MY + 24, 19, "&Cancel", _FALSE) THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Cancel conversion and close dialog (Esc)."
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
@@ -1181,23 +1197,24 @@ SUB __EditorUI_ModalSaveAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
     DIM fmtName AS STRING: fmtName = EditorUI_GetAtlasFormatName(edState.expFmtIdx)
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
-    TUI_Panel MX, MY, MW, MH, "Atlas Save Layout", _TRUE
+    TUI_Panel MX, MY, MW, MH, "Atlas Save Layout", _TRUE, _TRUE
     TUI_ModalBegin
 
     TUI_Label MX + 3, MY + 2, 62, "File  : " + Pathname_GetFileName(edState.expPendingPath), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
     TUI_Label MX + 3, MY + 3, 62, "Format: " + fmtName + " (lossless via _SAVEIMAGE)", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
 
     TUI_Label MX + 3, MY + 5, 62, "Grid Layout:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
-    IF TUI_ToggleButton(MX + 3, MY + 6, 14, "&16x16", edState.expCols = 16) THEN edState.expCols = 16
+    IF TUI_ToggleButton(MX + 3, MY + 6, 14, "&16x16", edState.expCols = 16, _FALSE) THEN edState.expCols = 16
     TUI_SetLastControlHelp "Arrange glyphs in 16 columns by 16 rows."
-    IF TUI_ToggleButton(MX + 19, MY + 6, 14, "&32x8", edState.expCols = 32) THEN edState.expCols = 32
+    IF TUI_ToggleButton(MX + 19, MY + 6, 14, "&32x8", edState.expCols = 32, _FALSE) THEN edState.expCols = 32
     TUI_SetLastControlHelp "Arrange glyphs in 32 columns by 8 rows."
-    IF TUI_ToggleButton(MX + 35, MY + 6, 14, "&8x32", edState.expCols = 8) THEN edState.expCols = 8
+    IF TUI_ToggleButton(MX + 35, MY + 6, 14, "&8x32", edState.expCols = 8, _FALSE) THEN edState.expCols = 8
     TUI_SetLastControlHelp "Arrange glyphs in 8 columns by 32 rows."
-    IF TUI_ToggleButton(MX + 51, MY + 6, 14, "&64x4", edState.expCols = 64) THEN edState.expCols = 64
+    IF TUI_ToggleButton(MX + 51, MY + 6, 14, "&64x4", edState.expCols = 64, _FALSE) THEN edState.expCols = 64
     TUI_SetLastControlHelp "Arrange glyphs in 64 columns by 4 rows."
 
-    edState.expScale = TUI_NumberSpinner(MX + 3, MY + 10, "Scale &factor:", edState.expScale, 1, 4, 1)
+    TUI_Label MX + 3, MY + 10, 14, "Scale &factor:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    edState.expScale = TUI_NumberSpinner(MX + 17, MY + 10, 11, edState.expScale, 1, 4, 1)
     TUI_SetLastControlHelp "Integer pixel scale factor for saved atlas (1x..4x)."
 
     DIM isBmp AS _BYTE: isBmp = (edState.expFmtIdx = 2)
@@ -1211,9 +1228,9 @@ SUB __EditorUI_ModalSaveAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
     DIM outH AS LONG: outH = (256 \ edState.expCols) * edState.activeFont.glyphH * edState.expScale
     TUI_Label MX + 3, MY + 14, 62, "Output size: " + _TRIM$(STR$(outW)) + "x" + _TRIM$(STR$(outH)) + " px", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
 
-    IF TUI_Button(MX + 16, MY + 17, 16, "&Save") THEN outConfirmCode = EDITOR_MODAL_SAVE_ATLAS
+    IF TUI_Button(MX + 16, MY + 17, 16, "&Save", _FALSE) THEN outConfirmCode = EDITOR_MODAL_SAVE_ATLAS
     TUI_SetLastControlHelp "Save the bitmap font atlas to the chosen file path."
-    IF TUI_Button(MX + 36, MY + 17, 16, "&Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
+    IF TUI_Button(MX + 36, MY + 17, 16, "&Cancel", _FALSE) THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Cancel saving this atlas and close dialog (Esc)."
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
@@ -1231,12 +1248,16 @@ SUB __EditorUI_ModalBrowser (edState AS Editor_State, browserFiles() AS STRING, 
     CONST MH& = 35&
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
+    TUI_Panel MX, MY, MW, MH, "Browse fonts/ (" + _TRIM$(STR$(edState.browserCount)) + " files)", _TRUE, _TRUE
     TUI_ModalBegin
-    TUI_Panel MX, MY, MW, MH, "&Browse fonts/ (" + _TRIM$(STR$(edState.browserCount)) + " files)", _TRUE
 
     IF edState.browserCount > 0 THEN
+        DIM listOpts AS TUI_ListOptions
+        listOpts.hoverSelect = _TRUE
+        listOpts.gapWidth = 1
+        DIM dummyMask(1 TO 1) AS _BYTE
         DIM activated AS LONG
-        activated = TUI_ScrollListEx(MX + 2, MY + 2, MW - 4, MH - 8, browserFiles(), edState.browserCount, edState.browserSel, edState.browserScroll, edState.browserHScroll)
+        activated = TUI_ListView(MX + 2, MY + 2, MW - 4, MH - 8, browserFiles(), edState.browserCount, edState.browserSel, edState.browserScroll, edState.browserHScroll, dummyMask(), listOpts)
         IF activated > 0 THEN
             edState.browserSel = activated
             outConfirmCode = EDITOR_MODAL_BROWSER
@@ -1245,9 +1266,9 @@ SUB __EditorUI_ModalBrowser (edState AS Editor_State, browserFiles() AS STRING, 
         TUI_Label MX + 4, MY + 10, 60, "No font files found under fonts/", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
     END IF
 
-    IF TUI_ButtonEx(MX + 32, MY + MH - 5, 18, "&Open", edState.browserCount = 0) THEN outConfirmCode = EDITOR_MODAL_BROWSER
+    IF TUI_Button(MX + 32, MY + MH - 5, 18, "&Open", edState.browserCount = 0) THEN outConfirmCode = EDITOR_MODAL_BROWSER
     TUI_SetLastControlHelp "Open the selected font file from fonts/."
-    IF TUI_Button(MX + 54, MY + MH - 5, 18, "&Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
+    IF TUI_Button(MX + 54, MY + MH - 5, 18, "&Cancel", _FALSE) THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Close the font browser without opening a file (Esc)."
     IF edState.browserCount > 0 _ANDALSO LEN(TUI_GetHelp) = 0 THEN
         TUI_SetHelp "Browse fonts/: use arrows, mouse wheel, or click to select a font file."
@@ -1266,7 +1287,7 @@ SUB __EditorUI_ModalFullPreview (edState AS Editor_State)
     CONST MH& = 39&
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
-    TUI_Panel MX, MY, MW, MH, "Full-Screen Font Preview (F5)", _TRUE
+    TUI_Panel MX, MY, MW, MH, "Full-Screen Font Preview (F5)", _TRUE, _TRUE
     TUI_ModalBegin
 
     DIM px AS LONG: px = TUI_CellToPixelX(MX + 2)
@@ -1301,15 +1322,15 @@ SUB __EditorUI_ModalFullPreview (edState AS Editor_State)
         _FREEIMAGE pvImg
     END IF
 
-    IF TUI_ToggleButton(MX + 4, MY + MH - 5, 10, "&1x", edState.fullPreviewScale = 1) THEN edState.fullPreviewScale = 1
+    IF TUI_ToggleButton(MX + 4, MY + MH - 5, 10, "&1x", edState.fullPreviewScale = 1, _FALSE) THEN edState.fullPreviewScale = 1
     TUI_SetLastControlHelp "Preview sample text at native 1x scale."
-    IF TUI_ToggleButton(MX + 16, MY + MH - 5, 10, "&2x", edState.fullPreviewScale = 2) THEN edState.fullPreviewScale = 2
+    IF TUI_ToggleButton(MX + 16, MY + MH - 5, 10, "&2x", edState.fullPreviewScale = 2, _FALSE) THEN edState.fullPreviewScale = 2
     TUI_SetLastControlHelp "Preview sample text at 2x scale."
-    IF TUI_ToggleButton(MX + 28, MY + MH - 5, 10, "&3x", edState.fullPreviewScale = 3) THEN edState.fullPreviewScale = 3
+    IF TUI_ToggleButton(MX + 28, MY + MH - 5, 10, "&3x", edState.fullPreviewScale = 3, _FALSE) THEN edState.fullPreviewScale = 3
     TUI_SetLastControlHelp "Preview sample text at 3x scale."
     IF TUI_Checkbox(MX + 42, MY + MH - 4, "&Smooth scaling", edState.fullPreviewSmooth, _FALSE) THEN edState.fullPreviewSmooth = NOT edState.fullPreviewSmooth
     TUI_SetLastControlHelp "Toggle bilinear smoothing (_SMOOTH) on preview text."
-    IF TUI_Button(MX + MW - 20, MY + MH - 5, 16, "&Close") THEN edState.modalId = EDITOR_MODAL_NONE
+    IF TUI_Button(MX + MW - 20, MY + MH - 5, 16, "&Close", _FALSE) THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Close full-screen preview (Esc)."
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
@@ -1326,7 +1347,7 @@ SUB __EditorUI_ModalAbout (edState AS Editor_State)
     CONST TEXT_W& = MW - 6&
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
-    TUI_Panel MX, MY, MW, MH, "About " + EDITOR_APP_NAME, _TRUE
+    TUI_Panel MX, MY, MW, MH, "About " + EDITOR_APP_NAME, _TRUE, _TRUE
     TUI_ModalBegin
 
     IF edState.ansiLogoImg < _INVALID_IMAGE THEN
@@ -1346,7 +1367,7 @@ SUB __EditorUI_ModalAbout (edState AS Editor_State)
     TUI_Label MX + 3, MY + 21, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line1)) \ 2)) + line1, TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
     TUI_Label MX + 3, MY + 23, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line2)) \ 2)) + line2, TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
     TUI_Label MX + 3, MY + 24, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line3)) \ 2)) + line3, TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
-    IF TUI_Button(MX + (MW - 16) \ 2, MY + 26, 16, "&Close") THEN edState.modalId = EDITOR_MODAL_NONE
+    IF TUI_Button(MX + (MW - 16) \ 2, MY + 26, 16, "&Close", _FALSE) THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Close the About dialog (Esc)."
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 

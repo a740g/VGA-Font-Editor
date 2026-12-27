@@ -65,8 +65,6 @@ CONST TUI_THEME_STATUS_MUTE_BG~& = &HFF9E2B2B~&
 CONST TUI_THEME_DATA_FG~& = &HFF6CE5FF~&
 CONST TUI_THEME_ACCEL_FG~& = &HFFFFCC4D~& ' Accelerator mnemonic highlight on dark surfaces
 
-' Scrubbing rate-limit cool-off interval in seconds
-CONST TUI_SCRUB_COOLOFF_SECS# = 0.08#
 CONST __TUI_GLYPH_CORNER_BR = CHR$(217) ' Single bottom-right corner
 
 ' Modifier bitmask flags for TUI_Shortcut
@@ -163,9 +161,9 @@ TYPE __TUI_Context
     helpPriority AS LONG ' 0 = none, 1 = focused, 2 = hovered/explicit
     wheelAccumProgress AS DOUBLE ' Sub-step wheel accumulator for TUI_ProgressBar
     wheelAccumProgressId AS LONG ' Widget ID owning wheelAccumProgress
-    wheelAccumV AS DOUBLE ' Sub-step wheel accumulator for TUI_ScrollBarVEx
+    wheelAccumV AS DOUBLE ' Sub-step wheel accumulator for TUI_ScrollBarV
     wheelAccumVId AS LONG ' Widget ID owning wheelAccumV
-    wheelAccumH AS DOUBLE ' Sub-step wheel accumulator for TUI_ScrollBarHEx
+    wheelAccumH AS DOUBLE ' Sub-step wheel accumulator for TUI_ScrollBarH
     wheelAccumHId AS LONG ' Widget ID owning wheelAccumH
     thumbDragOffset AS LONG ' Cell offset from thumb start where drag began
     thumbDragStartPos AS LONG ' Mouse coordinate (row or col) where thumb drag began
@@ -174,7 +172,7 @@ END TYPE
 
 DIM __TUI AS __TUI_Context
 
-' Options for TUI_ListViewEx unified scrollable list/table control
+' Options for TUI_ListView unified scrollable list/table control
 TYPE TUI_ListOptions
     activeIdx AS LONG ' 1-based active item index (0 = none)
     activeMarker AS STRING * 2 ' Prefix marker rendered for activeIdx (e.g. CHR$(16) + " ")
@@ -284,7 +282,7 @@ DECLARE FUNCTION TUI_Shortcut (keyCode AS LONG, modMask AS LONG) AS _BYTE
 ''' @return _TRUE when the mouse cursor is hovering the canvas and input is not blocked by a modal or menu.
 DECLARE FUNCTION TUI_Canvas (px AS LONG, py AS LONG, pw AS LONG, ph AS LONG, outLocalX AS LONG, outLocalY AS LONG, outPressedL AS _BYTE, outDownL AS _BYTE, outPressedR AS _BYTE, outDownR AS _BYTE) AS _BYTE
 
-''' @brief Renders a 3D tab bar where clicking or activating a tab selects it, with per-tab disabled mask support.
+''' @brief Renders a 3D tab bar where clicking or activating a tab selects it, with optional container box and disabled mask.
 ''' @param x Character column of top-left corner of first tab.
 ''' @param y Character row of top-left corner of tab bar.
 ''' @param boxX1 Left column of container border box (or 0 for no box).
@@ -296,43 +294,7 @@ DECLARE FUNCTION TUI_Canvas (px AS LONG, py AS LONG, pw AS LONG, ph AS LONG, out
 ''' @param selectedIdx In/Out: 1-based index of currently selected tab.
 ''' @param disabledMask Bitmask where bit (i - 1) is 1 if tab i is disabled, 0 if enabled.
 ''' @return _TRUE if tab selection changed this frame, _FALSE otherwise.
-DECLARE FUNCTION TUI_TabBarEx (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2 AS LONG, boxY2 AS LONG, tabCaptions() AS STRING, tabCount AS LONG, selectedIdx AS LONG, disabledMask AS _UNSIGNED LONG) AS _BYTE
-
-''' @brief Renders an interactive 3D tab bar without an outer container box.
-''' @param x Character column of top-left corner.
-''' @param y Character row of top-left corner.
-''' @param tabCaptions() Array of tab caption strings.
-''' @param tabCount Number of tabs in tabCaptions().
-''' @param selectedIdx In/Out: 1-based index of currently selected tab.
-''' @return _TRUE if tab selection changed this frame, _FALSE otherwise.
-DECLARE FUNCTION TUI_TabBar (x AS LONG, y AS LONG, tabCaptions() AS STRING, tabCount AS LONG, selectedIdx AS LONG) AS _BYTE
-
-''' @brief Renders an interactive diary tab control with integrated content container box.
-''' @param x Character column of top-left corner of first tab.
-''' @param y Character row of top-left corner of tab bar.
-''' @param boxX1 Left column of container border box.
-''' @param boxY1 Top row of container border box.
-''' @param boxX2 Right column of container border box.
-''' @param boxY2 Bottom row of container border box.
-''' @param tabCaptions() Array of tab caption strings.
-''' @param tabCount Number of tabs in tabCaptions().
-''' @param selectedIdx In/Out: 1-based index of currently selected tab.
-''' @return _TRUE if tab selection changed this frame, _FALSE otherwise.
-DECLARE FUNCTION TUI_TabControl (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2 AS LONG, boxY2 AS LONG, tabCaptions() AS STRING, tabCount AS LONG, selectedIdx AS LONG) AS _BYTE
-
-''' @brief Renders an interactive diary tab control with integrated content container box and disabled bitmask.
-''' @param x Character column of top-left corner of first tab.
-''' @param y Character row of top-left corner of tab bar.
-''' @param boxX1 Left column of container border box.
-''' @param boxY1 Top row of container border box.
-''' @param boxX2 Right column of container border box.
-''' @param boxY2 Bottom row of container border box.
-''' @param tabCaptions() Array of tab caption strings.
-''' @param tabCount Number of tabs in tabCaptions().
-''' @param selectedIdx In/Out: 1-based index of currently selected tab.
-''' @param disabledMask Bitmask where bit (i - 1) is 1 if tab i is disabled, 0 if enabled.
-''' @return _TRUE if tab selection changed this frame, _FALSE otherwise.
-DECLARE FUNCTION TUI_TabControlEx (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2 AS LONG, boxY2 AS LONG, tabCaptions() AS STRING, tabCount AS LONG, selectedIdx AS LONG, disabledMask AS _UNSIGNED LONG) AS _BYTE
+DECLARE FUNCTION TUI_TabBar (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS LONG, boxX2 AS LONG, boxY2 AS LONG, tabCaptions() AS STRING, tabCount AS LONG, selectedIdx AS LONG, disabledMask AS _UNSIGNED LONG) AS _BYTE
 
 ''' @brief Renders a unified scrollable list/table with optional row numbers, active marker/mask, keyboard navigation, and paired V/H scrollbars.
 ''' @param x Character column of top-left corner.
@@ -347,32 +309,7 @@ DECLARE FUNCTION TUI_TabControlEx (x AS LONG, y AS LONG, boxX1 AS LONG, boxY1 AS
 ''' @param activeMask() Optional 1-based byte array highlighting active rows when opts.hasActiveMask is true.
 ''' @param opts Visual and behavioral list options.
 ''' @return 1-based index of item activated by mouse click or Enter, or 0 if none.
-DECLARE FUNCTION TUI_ListViewEx (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS STRING, totalItems AS LONG, selectedIdx AS LONG, scrollOffset AS LONG, hScrollOffset AS LONG, activeMask() AS _BYTE, opts AS TUI_ListOptions) AS LONG
-
-''' @brief Renders a scrollable selection list with item hover, selection, and scrollbar.
-''' @param x Character column of top-left corner.
-''' @param y Character row of top-left corner.
-''' @param w Total list width in characters.
-''' @param h Total visible lines.
-''' @param items() Array of string items.
-''' @param totalItems Number of valid items in items().
-''' @param selectedIdx In/Out: 1-based index of currently selected item.
-''' @param scrollOffset In/Out: 1-based index of top visible item.
-''' @param hScrollOffset 1-based horizontal text scroll offset.
-''' @return 1-based index of item activated by mouse click or Enter, or 0 if none.
-DECLARE FUNCTION TUI_ScrollListEx (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS STRING, totalItems AS LONG, selectedIdx AS LONG, scrollOffset AS LONG, hScrollOffset AS LONG) AS LONG
-
-''' @brief Renders a scrollable selection list with item hover, selection, and scrollbar.
-''' @param x Character column of top-left corner.
-''' @param y Character row of top-left corner.
-''' @param w Total list width in characters.
-''' @param h Total visible lines.
-''' @param items() Array of string items.
-''' @param totalItems Number of valid items in items().
-''' @param selectedIdx In/Out: 1-based index of currently selected item.
-''' @param scrollOffset In/Out: 1-based index of top visible item.
-''' @return 1-based index of item activated by mouse click, or 0 if none.
-DECLARE FUNCTION TUI_ScrollList (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS STRING, totalItems AS LONG, selectedIdx AS LONG, scrollOffset AS LONG) AS LONG
+DECLARE FUNCTION TUI_ListView (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS STRING, totalItems AS LONG, selectedIdx AS LONG, scrollOffset AS LONG, hScrollOffset AS LONG, activeMask() AS _BYTE, opts AS TUI_ListOptions) AS LONG
 
 ''' @brief Starts a new Immediate-Mode TUI frame, binding the 32-bpp surface/UI font and converting mouse coords to cells.
 DECLARE SUB TUI_Begin ()
@@ -445,16 +382,7 @@ DECLARE FUNCTION TUI_MenuBar (y AS LONG, cols AS LONG, titles() AS STRING, title
 ''' @param selectedIdx In/Out: 1-based highlighted item index.
 ''' @param disabledMask Bitmask where bit (i - 1) is 1 if item i is disabled (grayed out and non-selectable).
 ''' @return 1-based chosen item index, 0 if still open, or -1 if dismissed by clicking outside or Escape.
-DECLARE FUNCTION TUI_MenuPopupEx (x AS LONG, y AS LONG, items() AS STRING, itemCount AS LONG, selectedIdx AS LONG, disabledMask AS _UNSIGNED LONG) AS LONG
-
-''' @brief Renders a drop-down popup menu and returns the chosen 1-based item index.
-''' @param x Left character column of popup box.
-''' @param y Top character row of popup box.
-''' @param items() 1-based array of item strings ("-" draws a horizontal separator).
-''' @param itemCount Number of entries in items().
-''' @param selectedIdx In/Out: 1-based highlighted item index.
-''' @return 1-based chosen item index, 0 if still open, or -1 if dismissed by clicking outside or Escape.
-DECLARE FUNCTION TUI_MenuPopup (x AS LONG, y AS LONG, items() AS STRING, itemCount AS LONG, selectedIdx AS LONG) AS LONG
+DECLARE FUNCTION TUI_MenuPopup (x AS LONG, y AS LONG, items() AS STRING, itemCount AS LONG, selectedIdx AS LONG, disabledMask AS _UNSIGNED LONG) AS LONG
 
 ''' @brief Renders a single-line checkbox toggle "[x] text".
 ''' @param x Character column.
@@ -465,16 +393,16 @@ DECLARE FUNCTION TUI_MenuPopup (x AS LONG, y AS LONG, items() AS STRING, itemCou
 ''' @return _TRUE if toggled this frame, _FALSE otherwise.
 DECLARE FUNCTION TUI_Checkbox (x AS LONG, y AS LONG, text AS STRING, isChecked AS _BYTE, isDisabled AS _BYTE) AS _BYTE
 
-''' @brief Renders a single-line numeric spinner "label [-] value [+]".
+''' @brief Renders an editable single-line numeric spinner "[-] value [+]" strictly within [x .. x + w - 1].
 ''' @param x Character column.
 ''' @param y Character row.
-''' @param label Prefix label (empty string omits label).
+''' @param w Total control width in characters (minimum 8: "[-]" + value/cursor + "[+]").
 ''' @param curVal Current integer value.
 ''' @param minVal Inclusive minimum value.
 ''' @param maxVal Inclusive maximum value.
 ''' @param stepVal Increment/decrement step (>= 1).
 ''' @return Updated integer value (clamped to minVal..maxVal).
-DECLARE FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, label AS STRING, curVal AS LONG, minVal AS LONG, maxVal AS LONG, stepVal AS LONG) AS LONG
+DECLARE FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, w AS LONG, curVal AS LONG, minVal AS LONG, maxVal AS LONG, stepVal AS LONG) AS LONG
 
 ''' @brief Renders an editable single-line text input field.
 ''' @param x Character column.
@@ -493,15 +421,7 @@ DECLARE FUNCTION TUI_TextInput (x AS LONG, y AS LONG, w AS LONG, text AS STRING,
 ''' @param text The button caption text.
 ''' @param isDisabled _TRUE to render grayed out and disable all mouse/keyboard interaction.
 ''' @return _TRUE if clicked by mouse release or confirmed via keyboard/controller, _FALSE otherwise.
-DECLARE FUNCTION TUI_ButtonEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isDisabled AS _BYTE) AS _BYTE
-
-''' @brief Renders an interactive 3-line tall VB-DOS style push button.
-''' @param x Character column of top-left corner.
-''' @param y Character row of top-left corner.
-''' @param w Total button width in characters (including borders).
-''' @param text The button caption text.
-''' @return _TRUE if clicked by mouse release or confirmed via keyboard/controller, _FALSE otherwise.
-DECLARE FUNCTION TUI_Button (x AS LONG, y AS LONG, w AS LONG, text AS STRING) AS _BYTE
+DECLARE FUNCTION TUI_Button (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isDisabled AS _BYTE) AS _BYTE
 
 ''' @brief Renders an interactive 3-line tall VB-DOS style toggle button with custom active (ON) colors.
 ''' @param x Character column of top-left corner.
@@ -515,7 +435,7 @@ DECLARE FUNCTION TUI_Button (x AS LONG, y AS LONG, w AS LONG, text AS STRING) AS
 ''' @param onHoverBg Background ARGB color while toggled ON and hovered/pressed.
 ''' @param onHoverFg Caption text ARGB color while toggled ON and hovered/pressed.
 ''' @return _TRUE if clicked/confirmed to toggle state.
-DECLARE FUNCTION TUI_ToggleButtonColorEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isToggled AS _BYTE, isDisabled AS _BYTE, onBg AS _UNSIGNED LONG, onFg AS _UNSIGNED LONG, onHoverBg AS _UNSIGNED LONG, onHoverFg AS _UNSIGNED LONG) AS _BYTE
+DECLARE FUNCTION TUI_ToggleButtonColor (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isToggled AS _BYTE, isDisabled AS _BYTE, onBg AS _UNSIGNED LONG, onFg AS _UNSIGNED LONG, onHoverBg AS _UNSIGNED LONG, onHoverFg AS _UNSIGNED LONG) AS _BYTE
 
 ''' @brief Renders an interactive 3-line tall VB-DOS style toggle button with optional disabled state.
 ''' @param x Character column of top-left corner.
@@ -525,37 +445,27 @@ DECLARE FUNCTION TUI_ToggleButtonColorEx (x AS LONG, y AS LONG, w AS LONG, text 
 ''' @param isToggled Current toggle state (_TRUE = active/sunken).
 ''' @param isDisabled _TRUE to render grayed out and disable interaction.
 ''' @return _TRUE if clicked/confirmed to toggle state.
-DECLARE FUNCTION TUI_ToggleButtonEx (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isToggled AS _BYTE, isDisabled AS _BYTE) AS _BYTE
+DECLARE FUNCTION TUI_ToggleButton (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isToggled AS _BYTE, isDisabled AS _BYTE) AS _BYTE
 
-''' @brief Renders an interactive 3-line tall VB-DOS style toggle button with raised/sunken state.
-''' @param x Character column of top-left corner.
-''' @param y Character row of top-left corner.
-''' @param w Total button width in characters (including borders).
-''' @param text The button caption text.
-''' @param isToggled Current toggle state (_TRUE = active/sunken).
-''' @return _TRUE if clicked/confirmed to toggle state.
-DECLARE FUNCTION TUI_ToggleButton (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isToggled AS _BYTE) AS _BYTE
-
-''' @brief Renders an interactive progress bar with optional label and percentage strictly inside [x .. x + w - 1].
+''' @brief Renders an interactive progress bar capsule strictly within [x .. x + w - 1] (no embedded label or value text).
 ''' @param x Character column.
 ''' @param y Character row.
-''' @param w Total control width in characters (including optional label, bar capsule, and percentage readout).
+''' @param w Total bar width in characters including side caps (minimum 3).
 ''' @param curVal Current numeric value (supports fractional progress).
 ''' @param maxVal Maximum value.
-''' @param label Text prefix label (omitted automatically if w is too narrow).
 ''' @return Target position if clicked, dragged, or nudged; or -1 if no interaction occurred.
-DECLARE FUNCTION TUI_ProgressBar (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, maxVal AS SINGLE, label AS STRING) AS LONG
+DECLARE FUNCTION TUI_ProgressBar (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, maxVal AS SINGLE) AS LONG
 
-''' @brief Renders an interactive slider with steppers, sunken trough, and percentage strictly inside [x .. x + w - 1].
+''' @brief Renders an interactive slider capsule strictly within [x .. x + w - 1] (no embedded label or value text).
 ''' @param x Character column.
 ''' @param y Character row.
-''' @param w Total control width in characters (including optional label, capsule, and percentage readout).
+''' @param w Total slider width in characters including steppers and caps (minimum 5).
 ''' @param curVal Current single-precision value.
 ''' @param minVal Minimum allowed value.
 ''' @param maxVal Maximum allowed value.
-''' @param label Text prefix label (omitted automatically if w is too narrow).
+''' @param stepSize Increment/decrement step (<= 0 defaults to 5% of range).
 ''' @return Updated value if changed, or curVal if unchanged.
-DECLARE FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, minVal AS SINGLE, maxVal AS SINGLE, label AS STRING) AS SINGLE
+DECLARE FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, minVal AS SINGLE, maxVal AS SINGLE, stepSize AS SINGLE) AS SINGLE
 
 ''' @brief Renders a bordered panel container with optional title, border style, and opacity.
 ''' @param x Character column of top-left corner.
@@ -565,16 +475,7 @@ DECLARE FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, 
 ''' @param title Optional title string embedded in top border.
 ''' @param isDoubleBorder _TRUE for double-line border, _FALSE for single-line.
 ''' @param isOpaque _TRUE to fill interior with background spaces, _FALSE for transparent.
-DECLARE SUB TUI_PanelEx (x AS LONG, y AS LONG, w AS LONG, h AS LONG, title AS STRING, isDoubleBorder AS _BYTE, isOpaque AS _BYTE)
-
-''' @brief Renders a bordered panel container with optional title and border style (opaque by default).
-''' @param x Character column of top-left corner.
-''' @param y Character row of top-left corner.
-''' @param w Total panel width in characters.
-''' @param h Total panel height in characters.
-''' @param title Optional title string embedded in top border.
-''' @param isDoubleBorder _TRUE for double-line border, _FALSE for single-line.
-DECLARE SUB TUI_Panel (x AS LONG, y AS LONG, w AS LONG, h AS LONG, title AS STRING, isDoubleBorder AS _BYTE)
+DECLARE SUB TUI_Panel (x AS LONG, y AS LONG, w AS LONG, h AS LONG, title AS STRING, isDoubleBorder AS _BYTE, isOpaque AS _BYTE)
 
 ''' @brief Renders a standalone vertical scrollbar with proportional thumb, forgiving drag, and optional client area hit testing.
 ''' @param x Character column.
@@ -583,20 +484,10 @@ DECLARE SUB TUI_Panel (x AS LONG, y AS LONG, w AS LONG, h AS LONG, title AS STRI
 ''' @param offset Current 1-based scroll offset (1..totalSize - pageSize + 1).
 ''' @param pageSize Visible lines in viewport.
 ''' @param totalSize Total lines in content.
-''' @param clientX Character column of content/client area (or x for scrollbar alone).
-''' @param clientW Character width of content/client area (or 1 for scrollbar alone).
+''' @param clientX Character column of content/client area (pass x for scrollbar alone).
+''' @param clientW Character width of content/client area (pass 1 for scrollbar alone).
 ''' @return Updated 1-based scroll offset.
-DECLARE FUNCTION TUI_ScrollBarVEx (x AS LONG, y AS LONG, h AS LONG, offset AS LONG, pageSize AS LONG, totalSize AS LONG, clientX AS LONG, clientW AS LONG) AS LONG
-
-''' @brief Renders a standalone vertical scrollbar with proportional thumb and forgiving drag.
-''' @param x Character column.
-''' @param y Character row of top stepper.
-''' @param h Total height in characters (minimum 3: up arrow, track, down arrow).
-''' @param offset Current 1-based scroll offset (1..totalSize - pageSize + 1).
-''' @param pageSize Visible lines in viewport.
-''' @param totalSize Total lines in content.
-''' @return Updated 1-based scroll offset.
-DECLARE FUNCTION TUI_ScrollBarV (x AS LONG, y AS LONG, h AS LONG, offset AS LONG, pageSize AS LONG, totalSize AS LONG) AS LONG
+DECLARE FUNCTION TUI_ScrollBarV (x AS LONG, y AS LONG, h AS LONG, offset AS LONG, pageSize AS LONG, totalSize AS LONG, clientX AS LONG, clientW AS LONG) AS LONG
 
 ''' @brief Renders a standalone horizontal scrollbar with proportional thumb, forgiving drag, and optional client area hit testing.
 ''' @param x Character column of left stepper.
@@ -605,17 +496,7 @@ DECLARE FUNCTION TUI_ScrollBarV (x AS LONG, y AS LONG, h AS LONG, offset AS LONG
 ''' @param offset Current 1-based scroll offset (1..totalSize - pageSize + 1).
 ''' @param pageSize Visible columns in viewport.
 ''' @param totalSize Total columns in content.
-''' @param clientY Character row of content/client area (or y for scrollbar alone).
-''' @param clientH Character height of content/client area (or 1 for scrollbar alone).
+''' @param clientY Character row of content/client area (pass y for scrollbar alone).
+''' @param clientH Character height of content/client area (pass 1 for scrollbar alone).
 ''' @return Updated 1-based scroll offset.
-DECLARE FUNCTION TUI_ScrollBarHEx (x AS LONG, y AS LONG, w AS LONG, offset AS LONG, pageSize AS LONG, totalSize AS LONG, clientY AS LONG, clientH AS LONG) AS LONG
-
-''' @brief Renders a standalone horizontal scrollbar with proportional thumb and forgiving drag.
-''' @param x Character column of left stepper.
-''' @param y Character row.
-''' @param w Total width in characters (minimum 3: left arrow, track, right arrow).
-''' @param offset Current 1-based scroll offset (1..totalSize - pageSize + 1).
-''' @param pageSize Visible columns in viewport.
-''' @param totalSize Total columns in content.
-''' @return Updated 1-based scroll offset.
-DECLARE FUNCTION TUI_ScrollBarH (x AS LONG, y AS LONG, w AS LONG, offset AS LONG, pageSize AS LONG, totalSize AS LONG) AS LONG
+DECLARE FUNCTION TUI_ScrollBarH (x AS LONG, y AS LONG, w AS LONG, offset AS LONG, pageSize AS LONG, totalSize AS LONG, clientY AS LONG, clientH AS LONG) AS LONG

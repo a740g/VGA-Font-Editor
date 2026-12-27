@@ -226,12 +226,12 @@ SUB Test_DisabledMenuAndControls ()
     __TUI.widgetCount = 1
     __TUI.hotId = 1
     __TUI.lastWidgetDisabled = _FALSE
-    DIM dummyBtn AS _BYTE: dummyBtn = TUI_ButtonEx(1, 1, 10, "Disabled", _TRUE)
+    DIM dummyBtn AS _BYTE: dummyBtn = TUI_Button(1, 1, 10, "Disabled", _TRUE)
     TUI_SetLastControlHelp "Should not attach"
     TEST_CHECK __TUI.lastWidgetDisabled, "disabled button sets lastWidgetDisabled"
     TEST_CHECK LEN(TUI_GetHelp) = 0, "disabled control help is ignored"
 
-    ' Verify TUI_MenuPopupEx skips disabled item 1 and selects first enabled item (3), and rejects click on disabled item 1
+    ' Verify TUI_MenuPopup skips disabled item 1 and selects first enabled item (3), and rejects click on disabled item 1
     DIM items(1 TO 3) AS STRING
     items(1) = "Disabled One"
     items(2) = "-"
@@ -243,7 +243,7 @@ SUB Test_DisabledMenuAndControls ()
     Vector2f_Set 4, 3, __TUI.mousePos ' inside row 3 (item 1)
     Vector2f_Set 4, 3, __TUI.mouseDownCell
     Vector2f_Set 4, 3, __TUI.mouseUpCell
-    DIM res AS LONG: res = TUI_MenuPopupEx(2, 2, items(), 3, sel, mask)
+    DIM res AS LONG: res = TUI_MenuPopup(2, 2, items(), 3, sel, mask)
     TEST_CHECK res = 0, "clicking disabled menu item returns 0"
     TEST_CHECK sel = 3, "selection skips disabled item and separator to item 3"
     TEST_CHECK __TUI.menuOpen, "menuOpen flag set while popup active"
@@ -253,7 +253,7 @@ SUB Test_DisabledMenuAndControls ()
     Vector2f_Set 4, 5, __TUI.mousePos
     Vector2f_Set 4, 3, __TUI.mouseDownCell
     Vector2f_Set 4, 5, __TUI.mouseUpCell
-    res = TUI_MenuPopupEx(2, 2, items(), 3, sel, 0~&)
+    res = TUI_MenuPopup(2, 2, items(), 3, sel, 0~&)
     TEST_CHECK res = 0, "press-drag-release across menu items does not click target"
     TEST_CHECK_FALSE __TUI.mouseClickedL, "mismatched drag click is consumed"
 
@@ -262,7 +262,7 @@ SUB Test_DisabledMenuAndControls ()
     Vector2f_Set 4, 5, __TUI.mousePos
     Vector2f_Set 4, 5, __TUI.mouseDownCell
     Vector2f_Set 4, 5, __TUI.mouseUpCell
-    res = TUI_MenuPopupEx(2, 2, items(), 3, sel, 0~&)
+    res = TUI_MenuPopup(2, 2, items(), 3, sel, 0~&)
     TEST_CHECK res = 3, "press and release inside enabled item selects item 3"
 
     ' Shortcut must yield while menuOpen is active
@@ -345,7 +345,7 @@ SUB Test_Accelerators ()
     __TUI.prevMenuOpen = _FALSE
     __TUI.menuOpen = _FALSE
     __TUI.pendingFocusNext = _TRUE
-    DIM disBtn AS _BYTE: disBtn = TUI_ButtonEx(1, 1, 10, "&Disabled", _TRUE)
+    DIM disBtn AS _BYTE: disBtn = TUI_Button(1, 1, 10, "&Disabled", _TRUE)
     TEST_CHECK __TUI.pendingFocusNext, "disabled control does not consume pendingFocusNext"
 
     DIM txt AS STRING: txt = "abc"
@@ -380,11 +380,11 @@ SUB Test_Accelerators ()
     DIM mMask AS _UNSIGNED LONG: mMask = _SHL(1~&, 0)
 
     Test_SetKey ASC_LOWER_D
-    DIM mRes AS LONG: mRes = TUI_MenuPopupEx(2, 2, mItems(), 3, mSel, mMask)
+    DIM mRes AS LONG: mRes = TUI_MenuPopup(2, 2, mItems(), 3, mSel, mMask)
     TEST_CHECK mRes = 0, "disabled menu item ignores its mnemonic key"
 
     Test_SetKey ASC_LOWER_E
-    mRes = TUI_MenuPopupEx(2, 2, mItems(), 3, mSel, mMask)
+    mRes = TUI_MenuPopup(2, 2, mItems(), 3, mSel, mMask)
     TEST_CHECK mRes = 3, "enabled menu item activates via lowercase mnemonic key"
     TEST_CHECK Test_GetKey = 0, "menu mnemonic consumes key"
 
@@ -421,7 +421,7 @@ SUB Test_InitialAndDisabledFocus ()
     __TUI.focusedId = 0
     TUI_SetModalState _TRUE, 1, 1, 30, 12
     TUI_ModalBegin
-    DIM dummyClose AS _BYTE: dummyClose = TUI_Button(5, 5, 12, "&Close")
+    DIM dummyClose AS _BYTE: dummyClose = TUI_Button(5, 5, 12, "&Close", _FALSE)
     TEST_CHECK __TUI.focusedId = 1, "single modal button focused immediately on open"
     TEST_CHECK __TUI.hasNavFocus, "single modal button activates nav focus immediately"
     TUI_ModalEnd
@@ -433,9 +433,9 @@ SUB Test_InitialAndDisabledFocus ()
     TUI_Begin
     __TUI.hasNavFocus = _FALSE
     __TUI.focusedId = 0
-    DIM d1 AS _BYTE: d1 = TUI_ButtonEx(1, 1, 10, "Dis1", _TRUE)
-    DIM d2 AS _BYTE: d2 = TUI_ButtonEx(1, 5, 10, "Dis2", _TRUE)
-    DIM e1 AS _BYTE: e1 = TUI_ButtonEx(1, 9, 10, "Only", _FALSE)
+    DIM d1 AS _BYTE: d1 = TUI_Button(1, 1, 10, "Dis1", _TRUE)
+    DIM d2 AS _BYTE: d2 = TUI_Button(1, 5, 10, "Dis2", _TRUE)
+    DIM e1 AS _BYTE: e1 = TUI_Button(1, 9, 10, "Only", _FALSE)
     TUI_End
     TEST_CHECK __TUI.focusedId = 1, "single enabled control receives focus"
     TEST_CHECK __TUI.hasNavFocus, "single enabled control turns on nav focus"
@@ -445,9 +445,9 @@ SUB Test_InitialAndDisabledFocus ()
     __TUI.hasNavFocus = _TRUE
     __TUI.focusedId = 2
     __TUI.navPrev = _FALSE
-    DIM b1 AS _BYTE: b1 = TUI_Button(1, 1, 10, "First") ' ID 1
-    DIM sb AS LONG: sb = TUI_ScrollBarV(20, 1, 5, 1, 5, 3) ' ID 2 (disabled: total <= page)
-    DIM b2 AS _BYTE: b2 = TUI_Button(1, 5, 10, "Next") ' ID 3
+    DIM b1 AS _BYTE: b1 = TUI_Button(1, 1, 10, "First", _FALSE) ' ID 1
+    DIM sb AS LONG: sb = TUI_ScrollBarV(20, 1, 5, 1, 5, 3, 20, 1) ' ID 2 (disabled: total <= page)
+    DIM b2 AS _BYTE: b2 = TUI_Button(1, 5, 10, "Next", _FALSE) ' ID 3
     TUI_End
     TEST_CHECK __TUI.focusedId = 3, "focus skips disabled scrollbar forward to next enabled control"
 
@@ -456,9 +456,9 @@ SUB Test_InitialAndDisabledFocus ()
     __TUI.hasNavFocus = _TRUE
     __TUI.focusedId = 3
     __TUI.navPrev = _FALSE
-    b1 = TUI_Button(1, 1, 10, "First") ' ID 1
-    b2 = TUI_Button(1, 5, 10, "Second") ' ID 2
-    sb = TUI_ScrollBarV(20, 1, 5, 1, 5, 3) ' ID 3 (disabled)
+    b1 = TUI_Button(1, 1, 10, "First", _FALSE) ' ID 1
+    b2 = TUI_Button(1, 5, 10, "Second", _FALSE) ' ID 2
+    sb = TUI_ScrollBarV(20, 1, 5, 1, 5, 3, 20, 1) ' ID 3 (disabled)
     TUI_End
     TEST_CHECK __TUI.focusedId = 1, "focus past last enabled control wraps to first enabled control"
 
@@ -467,9 +467,9 @@ SUB Test_InitialAndDisabledFocus ()
     __TUI.hasNavFocus = _TRUE
     __TUI.focusedId = 2
     __TUI.navPrev = _TRUE
-    b1 = TUI_Button(1, 1, 10, "First") ' ID 1
-    sb = TUI_ScrollBarV(20, 1, 5, 1, 5, 3) ' ID 2 (disabled)
-    b2 = TUI_Button(1, 5, 10, "Second") ' ID 3
+    b1 = TUI_Button(1, 1, 10, "First", _FALSE) ' ID 1
+    sb = TUI_ScrollBarV(20, 1, 5, 1, 5, 3, 20, 1) ' ID 2 (disabled)
+    b2 = TUI_Button(1, 5, 10, "Second", _FALSE) ' ID 3
     TUI_End
     TEST_CHECK __TUI.focusedId = 1, "Shift+Tab skips disabled scrollbar backward to previous enabled control"
 
@@ -486,7 +486,7 @@ SUB Test_InitialAndDisabledFocus ()
     DIM AS _BYTE cPL, cDL, cPR, cDR
     TEST_CHECK_FALSE TUI_Canvas(0, 0, 100, 100, cLX, cLY, cPL, cDL, cPR, cDR), "TUI_Canvas blocked while prevMenuOpen"
     TEST_CHECK_FALSE cPL, "TUI_Canvas does not leak mouse press while prevMenuOpen"
-    DIM bgBtn AS _BYTE: bgBtn = TUI_Button(1, 1, 10, "Behind")
+    DIM bgBtn AS _BYTE: bgBtn = TUI_Button(1, 1, 10, "Behind", _FALSE)
     TEST_CHECK_FALSE bgBtn, "background button cannot click while prevMenuOpen"
     TUI_SetLastControlHelp "Behind help"
     TEST_CHECK LEN(TUI_GetHelp) = 0, "background help suppressed while prevMenuOpen"
@@ -497,8 +497,8 @@ SUB Test_InitialAndDisabledFocus ()
     TUI_SetModalState _TRUE, 1, 1, 40, 14
     TUI_Begin
     TUI_ModalBegin
-    DIM spW AS LONG: spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", 8, 3, 32, 1) ' ID 1
-    DIM spH AS LONG: spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", 16, 4, 64, 1) ' ID 2
+    DIM spW AS LONG: spW = TUI_NumberSpinner(17, 3, 11, 8, 3, 32, 1) ' ID 1
+    DIM spH AS LONG: spH = TUI_NumberSpinner(17, 5, 11, 16, 4, 64, 1) ' ID 2
     TUI_ModalEnd
     TUI_End
     TEST_CHECK __TUI.focusedId = 1, "modal starts focused on Width spinner"
@@ -512,8 +512,8 @@ SUB Test_InitialAndDisabledFocus ()
     Vector2f_Set 17, 3, __TUI.mouseDownCell
     Vector2f_Set 17, 3, __TUI.mouseUpCell
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK spW = 7, "backward click on Width [-] decrements value"
@@ -563,9 +563,9 @@ SUB Test_EditableNumberSpinner ()
     ' Frame 1: open modal -> Width spinner (ID 1) gets focus
     TUI_Begin
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1) ' dec=17..19, val=20..24, inc=25..27
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1) ' ID 2
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1) ' ID 3
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1) ' dec=17..19, val=20..24, inc=25..27
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1) ' ID 2
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1) ' ID 3
     TUI_ModalEnd
     TUI_End
     TEST_CHECK __TUI.focusedId = 1, "initial focus on Width spinner"
@@ -576,9 +576,9 @@ SUB Test_EditableNumberSpinner ()
     __TUI.mouseClickedL = _FALSE
     Vector2f_Set 21, 3, __TUI.mousePos
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK __TUI.spinnerEditId = 1, "clicking value field starts edit mode"
@@ -589,9 +589,9 @@ SUB Test_EditableNumberSpinner ()
     __TUI.mousePressedL = _FALSE
     Test_SetKey INPUT_KEY_9
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK __TUI.spinnerEditText = "9", "first digit replaces existing value"
@@ -599,9 +599,9 @@ SUB Test_EditableNumberSpinner ()
     TUI_Begin
     Test_SetKey INPUT_KEY_9
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK __TUI.spinnerEditText = "99", "second digit appends"
@@ -609,9 +609,9 @@ SUB Test_EditableNumberSpinner ()
     TUI_Begin
     Test_SetKey INPUT_KEY_ENTER
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK spW = 32, "Enter commits and clamps 99 to max 32"
@@ -621,9 +621,9 @@ SUB Test_EditableNumberSpinner ()
     TUI_Begin
     Test_SetKey INPUT_KEY_1
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK __TUI.spinnerEditId = 1, "digit on focused spinner enters edit mode"
@@ -632,9 +632,9 @@ SUB Test_EditableNumberSpinner ()
     TUI_Begin
     Test_SetKey INPUT_KEY_ENTER
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK spW = 3, "Enter commits and clamps 1 to min 3"
@@ -643,17 +643,17 @@ SUB Test_EditableNumberSpinner ()
     TUI_Begin
     Test_SetKey INPUT_KEY_2
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TUI_Begin
     Test_SetKey INPUT_KEY_ESCAPE
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK spW = 3, "Escape reverts to original value 3"
@@ -663,17 +663,17 @@ SUB Test_EditableNumberSpinner ()
     TUI_Begin
     Test_SetKey INPUT_KEY_9
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TUI_Begin
     Test_SetKey INPUT_KEY_9
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TUI_Begin
@@ -681,9 +681,9 @@ SUB Test_EditableNumberSpinner ()
     __TUI.mousePressedL = _FALSE
     Vector2f_Set 17, 3, __TUI.mousePos
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK spW = 31, "clicking [-] commits clamped 32 then steps to 31"
@@ -693,9 +693,9 @@ SUB Test_EditableNumberSpinner ()
     __TUI.mouseClickedL = _FALSE
     Test_SetKey INPUT_KEY_2
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TUI_Begin
@@ -704,9 +704,9 @@ SUB Test_EditableNumberSpinner ()
     __TUI.focusedId = 2
     __TUI.hasNavFocus = _TRUE
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK spW = 3, "Tab commits and clamps 2 to min 3"
@@ -718,26 +718,26 @@ SUB Test_EditableNumberSpinner ()
     __TUI.hasNavFocus = _TRUE
     Test_SetKey INPUT_KEY_9
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TUI_Begin
     Test_SetKey INPUT_KEY_9
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TUI_Begin
     __TUI.mousePressedL = _TRUE
     Vector2f_Set 1, 1, __TUI.mousePos
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK spW = 32, "click outside commits and clamps 99 to max 32"
@@ -748,18 +748,18 @@ SUB Test_EditableNumberSpinner ()
     __TUI.focusedId = 1
     Test_SetKey INPUT_KEY_5
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TUI_ClearTextInputFocus
     spW = 8
     TUI_Begin
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK spW = 8, "external value change discards abandoned spinner edit buffer"
@@ -770,33 +770,33 @@ SUB Test_EditableNumberSpinner ()
     __TUI.hasNavFocus = _TRUE
     Test_SetKey INPUT_KEY_MINUS
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TUI_Begin
     Test_SetKey INPUT_KEY_9
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TUI_Begin
     Test_SetKey INPUT_KEY_9
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TUI_Begin
     Test_SetKey INPUT_KEY_ENTER
     TUI_ModalBegin
-    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
-    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
-    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    spW = TUI_NumberSpinner(17, 3, 11, spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(17, 5, 11, spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(17, 7, 11, spNeg, -20, 20, 1)
     TUI_ModalEnd
     TUI_End
     TEST_CHECK spNeg = -20, "negative spinner clamps -99 to -20"
@@ -807,9 +807,10 @@ SUB Test_EditableNumberSpinner ()
     TEST_CASE_END
 END SUB
 
-''' @brief Verifies TUI_Slider and TUI_ProgressBar never render outside [x .. x + w - 1] (including percentage text).
+''' @brief Verifies pure label-less TUI_Slider, TUI_ProgressBar, and TUI_NumberSpinner stay strictly inside [x .. x + w - 1].
 SUB Test_SliderAndProgressBounds ()
-    TEST_CASE_BEGIN "Slider and ProgressBar strict total-width bounds"
+    SHARED __TUI AS __TUI_Context
+    TEST_CASE_BEGIN "Slider, ProgressBar, and NumberSpinner strict bounds"
 
     DIM surf AS LONG: surf = _NEWIMAGE(400, 160, 32)
     TEST_REQUIRE surf < _INVALID_IMAGE, "create surface"
@@ -823,49 +824,54 @@ SUB Test_SliderAndProgressBounds ()
     _DEST surf
     TUI_SetSurface surf, 16, 0, 0
 
-    ' Check TUI_Slider(5, 2, 39, 128!, 1!, 255!, "&THR") -> strictly cols 5..43 (pixels 32..343)
+    ' Pure TUI_Slider(5, 2, 20, 128!, 1!, 255!, 1!) -> strictly cols 5..24 (left stepper at 5, right stepper at 24)
     CLS , SENTINEL
     TUI_Begin
-    DIM sVal AS SINGLE: sVal = TUI_Slider(5, 2, 39, 128!, 1!, 255!, "&THR")
+    DIM sVal AS SINGLE: sVal = TUI_Slider(5, 2, 20, 128!, 1!, 255!, 1!)
     TUI_End
     _SOURCE surf
     TEST_CHECK POINT(TUI_CellToPixelX(4) + 7, TUI_CellToPixelY(2) + 8) = SENTINEL, "slider does not draw left of x"
-    TEST_CHECK POINT(TUI_CellToPixelX(44), TUI_CellToPixelY(2) + 8) = SENTINEL, "slider does not draw right of x+w-1"
-    TEST_CHECK POINT(TUI_CellToPixelX(43) + 7, TUI_CellToPixelY(2) + 8) <> SENTINEL, "slider percentage reaches right edge x+w-1"
+    TEST_CHECK POINT(TUI_CellToPixelX(25), TUI_CellToPixelY(2) + 8) = SENTINEL, "slider does not draw right of x+w-1"
+    TEST_CHECK POINT(TUI_CellToPixelX(5) + 4, TUI_CellToPixelY(2) + 8) <> SENTINEL, "slider left stepper draws at x"
+    TEST_CHECK POINT(TUI_CellToPixelX(24) + 4, TUI_CellToPixelY(2) + 8) <> SENTINEL, "slider right stepper draws at x+w-1"
 
-    ' Narrow TUI_Slider(5, 2, 10, 100!, 0!, 100!, "THR") drops label cleanly and stays inside cols 5..14
+    ' Minimum valid TUI_Slider(5, 2, 5, 50!, 0!, 100!, 0!) -> strictly cols 5..9
     CLS , SENTINEL
     TUI_Begin
-    sVal = TUI_Slider(5, 2, 10, 100!, 0!, 100!, "THR")
+    sVal = TUI_Slider(5, 2, 5, 50!, 0!, 100!, 0!)
     TUI_End
     _SOURCE surf
-    TEST_CHECK POINT(TUI_CellToPixelX(4) + 7, TUI_CellToPixelY(2) + 8) = SENTINEL, "narrow slider does not draw left of x"
-    TEST_CHECK POINT(TUI_CellToPixelX(15), TUI_CellToPixelY(2) + 8) = SENTINEL, "narrow slider does not draw right of x+w-1"
+    TEST_CHECK POINT(TUI_CellToPixelX(4) + 7, TUI_CellToPixelY(2) + 8) = SENTINEL, "min slider does not draw left of x"
+    TEST_CHECK POINT(TUI_CellToPixelX(10), TUI_CellToPixelY(2) + 8) = SENTINEL, "min slider does not draw right of x+w-1"
 
-    ' Very narrow TUI_Slider(5, 2, 6, 50!, 0!, 100!, "THR") omits percentage and stays inside cols 5..10
+    ' Pure TUI_ProgressBar(5, 4, 20, 50!, 100!) -> strictly cols 5..24
     CLS , SENTINEL
     TUI_Begin
-    sVal = TUI_Slider(5, 2, 6, 50!, 0!, 100!, "THR")
-    TUI_End
-    _SOURCE surf
-    TEST_CHECK POINT(TUI_CellToPixelX(11), TUI_CellToPixelY(2) + 8) = SENTINEL, "minimal slider omits percentage beyond x+w-1"
-
-    ' Check TUI_ProgressBar(5, 4, 20, 0!, 0!, "POS:") -> strictly cols 5..24 (even "---%" case)
-    CLS , SENTINEL
-    TUI_Begin
-    DIM pbVal AS LONG: pbVal = TUI_ProgressBar(5, 4, 20, 0!, 0!, "POS:")
+    DIM pbVal AS LONG: pbVal = TUI_ProgressBar(5, 4, 20, 50!, 100!)
     TUI_End
     _SOURCE surf
     TEST_CHECK POINT(TUI_CellToPixelX(4) + 7, TUI_CellToPixelY(4) + 8) = SENTINEL, "progress bar does not draw left of x"
-    TEST_CHECK POINT(TUI_CellToPixelX(25), TUI_CellToPixelY(4) + 8) = SENTINEL, "progress bar (---%) does not draw right of x+w-1"
+    TEST_CHECK POINT(TUI_CellToPixelX(25), TUI_CellToPixelY(4) + 8) = SENTINEL, "progress bar does not draw right of x+w-1"
+    TEST_CHECK POINT(TUI_CellToPixelX(24) + 4, TUI_CellToPixelY(4) + 8) <> SENTINEL, "progress bar right cap draws at x+w-1"
 
-    ' Check TUI_ProgressBar(5, 4, 10, 50!, 100!, "POS:") drops label and stays inside cols 5..14
+    ' Pure TUI_NumberSpinner(5, 6, 11, 16, 4, 64, 1) -> strictly cols 5..15
     CLS , SENTINEL
     TUI_Begin
-    pbVal = TUI_ProgressBar(5, 4, 10, 50!, 100!, "POS:")
+    DIM spVal AS LONG: spVal = TUI_NumberSpinner(5, 6, 11, 16, 4, 64, 1)
     TUI_End
     _SOURCE surf
-    TEST_CHECK POINT(TUI_CellToPixelX(15), TUI_CellToPixelY(4) + 8) = SENTINEL, "narrow progress bar does not draw right of x+w-1"
+    TEST_CHECK POINT(TUI_CellToPixelX(4) + 7, TUI_CellToPixelY(6) + 8) = SENTINEL, "spinner does not draw left of x"
+    TEST_CHECK POINT(TUI_CellToPixelX(16), TUI_CellToPixelY(6) + 8) = SENTINEL, "spinner does not draw right of x+w-1"
+
+    ' Verify explicit stepSize = 2 nudges TUI_Slider by exactly 2 on Right arrow
+    TUI_Begin
+    __TUI.focusedId = 1
+    __TUI.hasNavFocus = _TRUE
+    Test_SetKey _KEY_RIGHT
+    sVal = TUI_Slider(5, 2, 20, 10!, 0!, 100!, 2!)
+    TUI_End
+    TEST_CHECK sVal = 12!, "slider explicit stepSize=2 advances 10 to 12"
+    Test_SetKey 0
 
     _DEST oldDest
     _FREEIMAGE surf
