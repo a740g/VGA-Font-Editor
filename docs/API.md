@@ -119,6 +119,189 @@ DECLARE SUB BitmapFont_DrawStringEx (fontData AS BitmapFont, text AS STRING, x A
 
 ---
 
+## Examples
+
+All examples below are standalone QB64-PE programs (`OPTION _EXPLICIT`) assuming `BitmapFont.bi` and `BitmapFont.bm` are copied next to your `.bas` file (or adjust the `'$INCLUDE` paths to `source/BitmapFont.bi` and `source/BitmapFont.bm` when running inside this repository).
+
+### 1. Load & Render Text (Native + Scaled)
+
+```vb
+OPTION _EXPLICIT
+'$INCLUDE:'BitmapFont.bi'
+
+SCREEN _NEWIMAGE(800, 300, 32)
+
+DIM myFont AS BitmapFont
+IF NOT BitmapFont_Load(myFont, "fonts/8x16/16.F16.psf", 0) THEN
+    PRINT "Load failed: "; BitmapFont_GetErrorText(BitmapFont_GetLastError(myFont))
+    END 1
+END IF
+
+' Native 1:1 rendering (transparent background using alpha = 0)
+BitmapFont_DrawString myFont, "Hello, BitmapFont!", 16, 16, 0, &HFFFFFFFF~&, &H00000000~&
+
+' Uniform scaling with 1 px extra letter gap (crisp nearest-neighbor)
+BitmapFont_DrawStringScaled myFont, "Scaled 2x", 16, 48, 2!, 1, 0, &HFF55FF55~&, &HFF102030~&, _FALSE
+
+' Aspect-preserving scaling to an exact pixel height (bilinear smoothing enabled)
+BitmapFont_DrawStringAtHeight myFont, "48px Tall", 16, 100, 48, 2, 0, &HFFFFFF55~&, &H00000000~&, _TRUE
+
+_DISPLAY
+SLEEP
+BitmapFont_Free myFont
+END
+
+'$INCLUDE:'BitmapFont.bm'
+```
+
+### 2. Import a Bitmap Atlas (with Optional `_LOADIMAGE` Pixel Scaler)
+
+```vb
+OPTION _EXPLICIT
+'$INCLUDE:'BitmapFont.bi'
+
+SCREEN _NEWIMAGE(800, 200, 32)
+
+DIM opts AS BitmapFont_AtlasOptions
+opts.gridCols = 0                     ' 0 = auto-detect 32x8 or 16x16 against unscaled dimensions
+opts.gridRows = 0
+opts.bgMode = BITMAPFONT_BG_AUTO      ' Auto-detect alpha or dominant outer-border RGB color
+opts.threshold = BITMAPFONT_DEFAULT_THRESHOLD
+opts.scaler = BITMAPFONT_SCALER_SXBR2 ' Optional load-time _LOADIMAGE pixel scaler
+
+DIM atlasFont AS BitmapFont
+IF NOT BitmapFont_ImportAtlas(atlasFont, "fonts/atlas/05x08_IBMPC_DCA.png", opts) THEN
+    PRINT "Atlas import failed: "; BitmapFont_GetErrorText(BitmapFont_GetLastError(atlasFont))
+    END 1
+END IF
+
+PRINT "Imported glyph size:"; BitmapFont_GetWidth(atlasFont); "x"; BitmapFont_GetHeight(atlasFont)
+BitmapFont_DrawStringScaled atlasFont, "From Atlas!", 16, 40, 2!, 1, 0, &HFFFFFFFF~&, &H00000000~&, _FALSE
+
+_DISPLAY
+SLEEP
+BitmapFont_Free atlasFont
+END
+
+'$INCLUDE:'BitmapFont.bm'
+```
+
+### 3. Probe & Import a `_LOADFONT` Font (TTF / TTC / BDF / PCF / FON)
+
+```vb
+OPTION _EXPLICIT
+'$INCLUDE:'BitmapFont.bi'
+
+SCREEN _NEWIMAGE(800, 200, 32)
+
+CONST FONT_PATH = "fonts/freetype_supported/Nouveau_IBM.ttf"
+
+DIM AS LONG minSize, maxSize, maxIdx
+IF NOT BitmapFont_ProbeFont(FONT_PATH, minSize, maxSize, maxIdx) THEN
+    PRINT "Font cannot be loaded via _LOADFONT"
+    END 1
+END IF
+
+DIM opts AS BitmapFont_LoadFontOptions
+opts.requestedHeight = _CLAMP(24, minSize, maxSize)
+opts.fontIndex = 0                    ' 0..maxIdx for collections (.ttc / .otc)
+opts.threshold = BITMAPFONT_DEFAULT_THRESHOLD
+opts.clipToAscender = _FALSE
+
+DIM ttfFont AS BitmapFont
+IF NOT BitmapFont_ImportLoadFont(ttfFont, FONT_PATH, opts) THEN
+    PRINT "Import failed: "; BitmapFont_GetErrorText(BitmapFont_GetLastError(ttfFont))
+    END 1
+END IF
+
+' Non-uniform scaling with edge-aligned fractional pitch
+BitmapFont_DrawStringEx ttfFont, "Probed TTF", 16!, 24!, 24!, 32!, 1.5!, 0, &HFF88CCFF~&, &H00000000~&, _FALSE
+
+_DISPLAY
+SLEEP
+BitmapFont_Free ttfFont
+END
+
+'$INCLUDE:'BitmapFont.bm'
+```
+
+### 4. Create, Edit Glyphs & Use the Software Atlas
+
+```vb
+OPTION _EXPLICIT
+'$INCLUDE:'BitmapFont.bi'
+
+SCREEN _NEWIMAGE(640, 360, 32)
+
+DIM customFont AS BitmapFont
+IF NOT BitmapFont_Create(customFont, 8, 16) THEN
+    PRINT "Create failed: "; BitmapFont_GetErrorText(BitmapFont_GetLastError(customFont))
+    END 1
+END IF
+
+' Seed all 256 glyphs from QB64-PE's built-in CP437 font, then customize glyph 'A' (65)
+DIM g AS LONG
+FOR g = 0 TO BITMAPFONT_GLYPH_COUNT - 1
+    BitmapFont_SetGlyphBuiltin customFont, g
+NEXT g
+BitmapFont_InvertGlyph customFont, 65
+BitmapFont_SetGlyphPixel customFont, 65, 0, 0, _FALSE
+
+' Configure and retrieve the lazy 32-bpp software atlas (borrowed handle; do NOT _FREEIMAGE it)
+BitmapFont_SetAtlasLayout customFont, 16
+BitmapFont_SetAtlasColors customFont, &HFFFFFFFF~&, &HFF1E293B~&
+DIM atlasImg AS LONG: atlasImg = BitmapFont_GetSoftwareAtlas(customFont)
+IF atlasImg < _INVALID_IMAGE THEN
+    _PUTIMAGE (16, 16), atlasImg, 0
+END IF
+
+_DISPLAY
+SLEEP
+BitmapFont_Free customFont
+END
+
+'$INCLUDE:'BitmapFont.bm'
+```
+
+### 5. Resize & Export (PSF1, BDF 2.1, and Lossless Atlas Image)
+
+```vb
+OPTION _EXPLICIT
+'$INCLUDE:'BitmapFont.bi'
+
+DIM srcFont AS BitmapFont
+IF NOT BitmapFont_Load(srcFont, "fonts/8x16/16.F16.psf", 0) THEN
+    PRINT "Load failed: "; BitmapFont_GetErrorText(BitmapFont_GetLastError(srcFont))
+    END 1
+END IF
+
+' Pad 8x16 -> 8x20 centered vertically (PSF1 requires width = 8 and height = 1..255)
+DIM paddedFont AS BitmapFont
+IF BitmapFont_ResizeCanvas(srcFont, paddedFont, 8, 20, BITMAPFONT_ALIGN_CENTER, BITMAPFONT_VALIGN_CENTER) THEN
+    IF NOT BitmapFont_SavePSF1(paddedFont, "out_8x20.psf", _TRUE) THEN
+        PRINT "PSF1 save failed: "; BitmapFont_GetErrorText(BitmapFont_GetLastError(paddedFont))
+    END IF
+END IF
+
+' Save as BDF 2.1 (CP437-mapped to Unicode; supports any glyph size >= 1)
+IF NOT BitmapFont_SaveBDF(srcFont, "out_font.bdf", "MyCustomFont", _TRUE) THEN
+    PRINT "BDF save failed: "; BitmapFont_GetErrorText(BitmapFont_GetLastError(srcFont))
+END IF
+
+' Save as a lossless 16-column PNG atlas (PNG, BMP, GIF, QOI, TGA, or WEBP; ext must match format)
+IF NOT BitmapFont_SaveAtlasImage(srcFont, "out_atlas.png", "PNG", 16, &HFFFFFFFF~&, &H00000000~&, 1, _TRUE) THEN
+    PRINT "Atlas save failed: "; BitmapFont_GetErrorText(BitmapFont_GetLastError(srcFont))
+END IF
+
+BitmapFont_Free paddedFont
+BitmapFont_Free srcFont
+END
+
+'$INCLUDE:'BitmapFont.bm'
+```
+
+---
+
 ## Ownership & Behavior Notes
 
 - **Ownership:** Callers own every `BitmapFont` value. Always release instances with `BitmapFont_Free`. `BitmapFont_Clone` deep-copies `glyphData` and `meta` with no shared atlas handle (safe even when aliasing `srcFont` and `dstFont`). `BitmapFont_GetSoftwareAtlas` returns a borrowed handle; never call `_FREEIMAGE` on it. `BitmapFont_ImportAtlasImage` never frees the caller's image handle.
