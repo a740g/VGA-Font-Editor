@@ -1278,22 +1278,73 @@ SUB __EditorUI_ModalBrowser (edState AS Editor_State, browserFiles() AS STRING, 
     TUI_ModalEnd
 END SUB
 
-''' @brief Renders the full-screen text and ASCII art preview modal (F5).
+''' @brief Renders the full-screen text and ASCII art preview modal (F5) with automatic H/V scrollbars.
 ''' @param edState Editor state.
 SUB __EditorUI_ModalFullPreview (edState AS Editor_State)
     CONST MX& = 6&
     CONST MY& = 3&
     CONST MW& = 148&
     CONST MH& = 39&
+    CONST PAD_X& = 16&
+    CONST PAD_Y& = 12&
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
     TUI_Panel MX, MY, MW, MH, "Full-Screen Font Preview (F5)", _TRUE, _TRUE
     TUI_ModalBegin
 
-    DIM px AS LONG: px = TUI_CellToPixelX(MX + 2)
-    DIM py AS LONG: py = TUI_CellToPixelY(MY + 2)
-    DIM areaW AS LONG: areaW = (MW - 4) * 8
-    DIM areaH AS LONG: areaH = (MH - 8) * 16
+    DIM pvLines(1 TO 8) AS STRING
+    DIM pvRows(1 TO 8) AS LONG
+    DIM pvCols(1 TO 8) AS _UNSIGNED LONG
+    pvLines(1) = "This Fox has a longing for grapes:": pvRows(1) = 0: pvCols(1) = TUI_THEME_TEXT_BRIGHT_FG
+    pvLines(2) = "He jumps, but the bunch still escapes.": pvRows(2) = 1: pvCols(2) = TUI_THEME_TEXT_BRIGHT_FG
+    pvLines(3) = "So he goes away sour;": pvRows(3) = 2: pvCols(3) = TUI_THEME_TEXT_BRIGHT_FG
+    pvLines(4) = "And, 'tis said, to this hour": pvRows(4) = 3: pvCols(4) = TUI_THEME_TEXT_BRIGHT_FG
+    pvLines(5) = "Declares that he's no taste for grapes.": pvRows(5) = 4: pvCols(5) = TUI_THEME_TEXT_BRIGHT_FG
+    pvLines(6) = "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789": pvRows(6) = 6: pvCols(6) = TUI_THEME_ACTIVE_ACCENT
+    pvLines(7) = "abcdefghijklmnopqrstuvwxyz !@#$%^&*()": pvRows(7) = 7: pvCols(7) = TUI_THEME_DATA_FG
+    pvLines(8) = edState.sampleText: pvRows(8) = 9: pvCols(8) = TUI_THEME_STATUS_OK_FG
+
+    DIM sc AS SINGLE: sc = CSNG(edState.fullPreviewScale)
+    DIM glyphDrawH AS LONG: glyphDrawH = _MAX(1, INT(edState.activeFont.glyphH * sc))
+    DIM lh AS LONG: lh = glyphDrawH + 2
+    DIM sm AS _BYTE: sm = edState.fullPreviewSmooth
+
+    DIM AS LONG i, maxLineW, lw
+    FOR i = 1 TO 8
+        lw = BitmapFont_GetStringWidthScaled(edState.activeFont, pvLines(i), sc)
+        IF lw > maxLineW THEN maxLineW = lw
+    NEXT i
+    DIM contentW AS LONG: contentW = PAD_X * 2 + maxLineW
+    DIM contentH AS LONG: contentH = PAD_Y * 2 + 9 * lh + glyphDrawH
+
+    ' Determine whether H and/or V scrollbars are needed, accounting for space reserved by the other bar
+    DIM fullCols AS LONG: fullCols = MW - 4
+    DIM fullRows AS LONG: fullRows = MH - 8
+    DIM needV AS _BYTE: needV = (contentH > fullRows * 16)
+    DIM needH AS _BYTE: needH = (contentW > fullCols * 8)
+    DIM vpCols AS LONG, vpRows AS LONG
+    IF needV THEN vpCols = fullCols - 1 ELSE vpCols = fullCols
+    needH = (contentW > vpCols * 8)
+    IF needH THEN vpRows = fullRows - 1 ELSE vpRows = fullRows
+    needV = (contentH > vpRows * 16)
+    IF needV THEN vpCols = fullCols - 1 ELSE vpCols = fullCols
+
+    DIM vpX AS LONG: vpX = MX + 2
+    DIM vpY AS LONG: vpY = MY + 2
+    DIM areaW AS LONG: areaW = vpCols * 8
+    DIM areaH AS LONG: areaH = vpRows * 16
+    DIM totalCols AS LONG: totalCols = _MAX(vpCols, (contentW + 7) \ 8)
+    DIM totalRows AS LONG: totalRows = _MAX(vpRows, (contentH + 15) \ 16)
+    DIM maxScrollX AS LONG: maxScrollX = _MAX(1, totalCols - vpCols + 1)
+    DIM maxScrollY AS LONG: maxScrollY = _MAX(1, totalRows - vpRows + 1)
+    edState.fullPreviewScrollX = _CLAMP(edState.fullPreviewScrollX, 1, maxScrollX)
+    edState.fullPreviewScrollY = _CLAMP(edState.fullPreviewScrollY, 1, maxScrollY)
+
+    DIM scrollPxX AS LONG: scrollPxX = _MIN((edState.fullPreviewScrollX - 1) * 8, _MAX(0, contentW - areaW))
+    DIM scrollPxY AS LONG: scrollPxY = _MIN((edState.fullPreviewScrollY - 1) * 16, _MAX(0, contentH - areaH))
+
+    DIM px AS LONG: px = TUI_CellToPixelX(vpX)
+    DIM py AS LONG: py = TUI_CellToPixelY(vpY)
     LINE (px, py)-(px + areaW - 1, py + areaH - 1), &HFF0D1117~&, BF
 
     DIM pvImg AS LONG: pvImg = _NEWIMAGE(areaW, areaH, 32)
@@ -1305,18 +1356,9 @@ SUB __EditorUI_ModalFullPreview (edState AS Editor_State)
             _MEMFREE memPv
         END IF
 
-        DIM sc AS SINGLE: sc = CSNG(edState.fullPreviewScale)
-        DIM lh AS LONG: lh = _MAX(1, INT(edState.activeFont.glyphH * sc) + 2)
-        DIM sm AS _BYTE: sm = edState.fullPreviewSmooth
-
-        BitmapFont_DrawStringScaled edState.activeFont, "This Fox has a longing for grapes:", 16, 12 + 0 * lh, sc, 0, pvImg, TUI_THEME_TEXT_BRIGHT_FG, bgDark, sm
-        BitmapFont_DrawStringScaled edState.activeFont, "He jumps, but the bunch still escapes.", 16, 12 + 1 * lh, sc, 0, pvImg, TUI_THEME_TEXT_BRIGHT_FG, bgDark, sm
-        BitmapFont_DrawStringScaled edState.activeFont, "So he goes away sour;", 16, 12 + 2 * lh, sc, 0, pvImg, TUI_THEME_TEXT_BRIGHT_FG, bgDark, sm
-        BitmapFont_DrawStringScaled edState.activeFont, "And, 'tis said, to this hour", 16, 12 + 3 * lh, sc, 0, pvImg, TUI_THEME_TEXT_BRIGHT_FG, bgDark, sm
-        BitmapFont_DrawStringScaled edState.activeFont, "Declares that he's no taste for grapes.", 16, 12 + 4 * lh, sc, 0, pvImg, TUI_THEME_TEXT_BRIGHT_FG, bgDark, sm
-        BitmapFont_DrawStringScaled edState.activeFont, "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789", 16, 12 + 6 * lh, sc, 0, pvImg, TUI_THEME_ACTIVE_ACCENT, bgDark, sm
-        BitmapFont_DrawStringScaled edState.activeFont, "abcdefghijklmnopqrstuvwxyz !@#$%^&*()", 16, 12 + 7 * lh, sc, 0, pvImg, TUI_THEME_DATA_FG, bgDark, sm
-        BitmapFont_DrawStringScaled edState.activeFont, edState.sampleText, 16, 12 + 9 * lh, sc, 0, pvImg, TUI_THEME_STATUS_OK_FG, bgDark, sm
+        FOR i = 1 TO 8
+            BitmapFont_DrawStringScaled edState.activeFont, pvLines(i), PAD_X - scrollPxX, PAD_Y + pvRows(i) * lh - scrollPxY, sc, 0, pvImg, pvCols(i), bgDark, sm
+        NEXT i
 
         _PUTIMAGE (px, py), pvImg
         _FREEIMAGE pvImg
@@ -1332,6 +1374,21 @@ SUB __EditorUI_ModalFullPreview (edState AS Editor_State)
     TUI_SetLastControlHelp "Toggle bilinear smoothing (_SMOOTH) on preview text."
     IF TUI_Button(MX + MW - 20, MY + MH - 5, 16, "&Close", _FALSE) THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Close full-screen preview (Esc)."
+
+    IF needV THEN
+        edState.fullPreviewScrollY = TUI_ScrollBarV(vpX + vpCols, vpY, vpRows, edState.fullPreviewScrollY, vpRows, totalRows, vpX, vpCols)
+    ELSE
+        edState.fullPreviewScrollY = 1
+    END IF
+    IF needH THEN
+        edState.fullPreviewScrollX = TUI_ScrollBarH(vpX, vpY + vpRows, vpCols, edState.fullPreviewScrollX, vpCols, totalCols, vpY, vpRows)
+    ELSE
+        edState.fullPreviewScrollX = 1
+    END IF
+    IF needV _ANDALSO needH THEN
+        TUI_Label vpX + vpCols, vpY + vpRows, 1, CHR$(217), TUI_THEME_TRACK_FG, TUI_THEME_SURFACE_BG
+    END IF
+
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
     TUI_ModalEnd

@@ -17,8 +17,8 @@ $VERSIONINFO:OriginalFilename='VGAFontEditor.exe'
 $VERSIONINFO:ProductName='VGA Font Editor'
 $VERSIONINFO:Web='https://github.com/a740g'
 $VERSIONINFO:Comments='https://github.com/a740g'
-$VERSIONINFO:FILEVERSION#=5,8,1,0
-$VERSIONINFO:PRODUCTVERSION#=5,8,1,0
+$VERSIONINFO:FILEVERSION#=5,9,1,0
+$VERSIONINFO:PRODUCTVERSION#=5,9,1,0
 $EXEICON:'./VGAFontEditor.ico'
 
 $RESIZE:SMOOTH
@@ -179,6 +179,8 @@ SUB __Ed_InitState ()
     __Ed_State.wrapShift = _TRUE
     __Ed_State.previewScale = 1
     __Ed_State.fullPreviewScale = 2
+    __Ed_State.fullPreviewScrollX = 1
+    __Ed_State.fullPreviewScrollY = 1
     __Ed_State.sampleText = "The quick brown fox jumps 0123!"
     __Ed_State.newW = 8
     __Ed_State.newH = 16
@@ -559,19 +561,69 @@ SUB __Ed_Save ()
     END SELECT
 END SUB
 
+''' @brief Returns the best default save extension for the active font (.psf when 8 x 1..255, otherwise .bdf).
+''' @return ".psf" or ".bdf".
+FUNCTION __Ed_GetBestSaveExt () AS STRING
+    SHARED __Ed_State AS Editor_State
+
+    IF __Ed_State.activeFont.glyphW = BITMAPFONT_PSF1_WIDTH _ANDALSO __Ed_State.activeFont.glyphH >= BITMAPFONT_PSF1_HEIGHT_MIN _ANDALSO __Ed_State.activeFont.glyphH <= BITMAPFONT_PSF1_HEIGHT_MAX THEN
+        __Ed_GetBestSaveExt = ".psf"
+    ELSE
+        __Ed_GetBestSaveExt = ".bdf"
+    END IF
+END FUNCTION
+
+''' @brief Computes a safe default file path for Save As..., never suggesting non-saveable extensions such as .ttf.
+''' @return Suggested file path with a supported lossless extension (.psf, .bdf, or current lossless atlas format).
+FUNCTION __Ed_GetDefaultSavePath () AS STRING
+    SHARED __Ed_State AS Editor_State
+
+    DIM bestExt AS STRING: bestExt = __Ed_GetBestSaveExt
+    IF LEN(__Ed_State.fontPath) = 0 THEN
+        __Ed_GetDefaultSavePath = "untitled" + bestExt
+        EXIT FUNCTION
+    END IF
+
+    DIM curExt AS STRING: curExt = LCASE$(Pathname_GetFileExtension(__Ed_State.fontPath))
+    SELECT CASE __Ed_State.saveFormat
+        CASE EDITOR_SAVE_PSF1
+            IF bestExt = ".psf" _ANDALSO curExt = ".psf" THEN
+                __Ed_GetDefaultSavePath = __Ed_State.fontPath
+            ELSE
+                __Ed_GetDefaultSavePath = Pathname_RemoveFileExtension(__Ed_State.fontPath) + bestExt
+            END IF
+        CASE EDITOR_SAVE_BDF
+            IF curExt = ".bdf" THEN
+                __Ed_GetDefaultSavePath = __Ed_State.fontPath
+            ELSE
+                __Ed_GetDefaultSavePath = Pathname_RemoveFileExtension(__Ed_State.fontPath) + ".bdf"
+            END IF
+        CASE EDITOR_SAVE_ATLAS
+            IF __Ed_ExtToAtlasFmtIdx(curExt) > 0 THEN
+                __Ed_GetDefaultSavePath = __Ed_State.fontPath
+            ELSE
+                __Ed_GetDefaultSavePath = Pathname_RemoveFileExtension(__Ed_State.fontPath) + bestExt
+            END IF
+        CASE ELSE
+            __Ed_GetDefaultSavePath = Pathname_RemoveFileExtension(__Ed_State.fontPath) + bestExt
+    END SELECT
+END FUNCTION
+
 ''' @brief Prompts for a destination file path and dispatches to PSF1, BDF 2.1, or lossless atlas saving by extension.
 SUB __Ed_SaveAs ()
     SHARED __Ed_State AS Editor_State
 
     IF NOT __Ed_State.activeFont.isValid THEN EXIT SUB
 
-    DIM targetPath AS STRING: targetPath = _SAVEFILEDIALOG$(EDITOR_APP_NAME + ": Save Font As", __Ed_State.fontPath, __APP_SAVE_FILTER, "Font & Lossless Image Files")
+    DIM bestExt AS STRING: bestExt = __Ed_GetBestSaveExt
+    DIM defaultPath AS STRING: defaultPath = __Ed_GetDefaultSavePath
+    DIM targetPath AS STRING: targetPath = _SAVEFILEDIALOG$(EDITOR_APP_NAME + ": Save Font As", defaultPath, __APP_SAVE_FILTER, "Font & Lossless Image Files")
     IF LEN(targetPath) = 0 THEN EXIT SUB
 
     DIM ext AS STRING: ext = LCASE$(Pathname_GetFileExtension(targetPath))
     IF LEN(ext) = 0 THEN
-        targetPath = targetPath + ".psf"
-        ext = ".psf"
+        targetPath = targetPath + bestExt
+        ext = bestExt
     END IF
 
     SELECT CASE ext
@@ -883,7 +935,11 @@ SUB __Ed_ExecuteAction (actionCode AS LONG, shouldQuit AS _BYTE)
             __Ed_SaveAs
 
         CASE EDITOR_ACT_PREVIEW
-            IF __Ed_State.activeFont.isValid THEN __Ed_State.modalId = EDITOR_MODAL_PREVIEW
+            IF __Ed_State.activeFont.isValid THEN
+                __Ed_State.fullPreviewScrollX = 1
+                __Ed_State.fullPreviewScrollY = 1
+                __Ed_State.modalId = EDITOR_MODAL_PREVIEW
+            END IF
 
         CASE EDITOR_ACT_ABOUT
             __Ed_State.modalId = EDITOR_MODAL_ABOUT

@@ -9,7 +9,7 @@ $INCLUDEONCE
 '$INCLUDE:'TUI.bi'
 
 CONST EDITOR_APP_NAME = "VGA Font Editor"
-CONST EDITOR_APP_VERSION = "5.8.1"
+CONST EDITOR_APP_VERSION = "5.9.1"
 
 CONST EDITOR_SCREEN_W& = 1280&
 CONST EDITOR_SCREEN_H& = 720&
@@ -170,6 +170,8 @@ TYPE Editor_State
     ' Full-screen preview modal
     fullPreviewScale AS LONG
     fullPreviewSmooth AS _BYTE
+    fullPreviewScrollX AS LONG
+    fullPreviewScrollY AS LONG
 END TYPE
 
 ''' @brief Renders the friend's embedded base64 ANSI art logo once onto a cached 32-bpp software image.
