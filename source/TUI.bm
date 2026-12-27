@@ -1774,16 +1774,21 @@ FUNCTION TUI_ToggleButton (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isTo
     TUI_ToggleButton = TUI_ToggleButtonEx(x, y, w, text, isToggled, _FALSE)
 END FUNCTION
 
-''' @brief Renders an interactive song order / row progress bar with label, percentage, and real-time scrub.
+''' @brief Renders an interactive progress bar with optional label and percentage strictly inside [x .. x + w - 1].
 ''' @param x Character column.
 ''' @param y Character row.
-''' @param w Total bar width in characters including side caps.
+''' @param w Total control width in characters (including optional label, bar capsule, and percentage readout).
 ''' @param curVal Current numeric value (supports fractional progress).
 ''' @param maxVal Maximum value.
-''' @param label Text prefix label (e.g. "POS:").
+''' @param label Text prefix label (omitted automatically if w is too narrow).
 ''' @return Target position if clicked, dragged, or nudged; or -1 if no interaction occurred.
 FUNCTION TUI_ProgressBar (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, maxVal AS SINGLE, label AS STRING) AS LONG
     SHARED __TUI AS __TUI_Context
+
+    IF w < 3 THEN
+        TUI_ProgressBar = -1&
+        EXIT FUNCTION
+    END IF
 
     DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
     DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
@@ -1800,27 +1805,31 @@ FUNCTION TUI_ProgressBar (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, max
         __TUI_SetFocus thisId, _TRUE
     END IF
 
+    ' Partition total width w into [label + " "] + [bar capsule] + [" 100%"] without exceeding [x .. x + w - 1]
+    CONST PB_MIN_BAR_W& = 3&
+    CONST PB_SUFFIX_W& = 5&
     DIM labelLen AS LONG: labelLen = LEN(dispLabel)
-    DIM barStart AS LONG
-    IF labelLen > 0 THEN
-        barStart = x + labelLen + 1
+    DIM prefixW AS LONG: prefixW = 0
+    IF labelLen > 0 THEN prefixW = labelLen + 1
+    DIM showPct AS _BYTE: showPct = (w >= PB_SUFFIX_W + PB_MIN_BAR_W)
+    DIM barW AS LONG
+    IF showPct THEN
+        IF w < prefixW + PB_SUFFIX_W + PB_MIN_BAR_W THEN
+            labelLen = 0
+            prefixW = 0
+        END IF
+        barW = w - prefixW - PB_SUFFIX_W
     ELSE
-        barStart = x
+        labelLen = 0
+        prefixW = 0
+        barW = w
     END IF
+    DIM barStart AS LONG: barStart = x + prefixW
+    DIM innerW AS LONG: innerW = _MAX(1, barW - 2)
 
-    DIM innerW AS LONG: innerW = _MAX(1, w - 2)
-
-    ' Entire progress bar bounding box (label + space + bar + space + percentage)
-    DIM totalW AS LONG
-    IF labelLen > 0 THEN
-        totalW = labelLen + 1 + w + 5
-    ELSE
-        totalW = w + 5
-    END IF
-
-    ' Hit detection
+    ' Hit detection strictly covers [x .. x + w - 1]
     DIM b AS Bounds2f
-    Bounds2f_Set x, y, x + totalW - 0.001!, y + 0.999!, b
+    Bounds2f_Set x, y, x + w - 0.001!, y + 0.999!, b
     DIM isHovered AS _BYTE
     IF NOT __TUI_IsInputBlocked THEN
         isHovered = Bounds2f_ContainsPoint(b, __TUI.mousePos) _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId)
@@ -1988,48 +1997,55 @@ FUNCTION TUI_ProgressBar (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, max
     ' 6. Right vertical edge cap (sunken trough highlight)
     IF hasFocusRing THEN
         COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG
-        __TUI_PrintAt barStart + w - 1, y, __TUI_GLYPH_DOUBLE_VLINE
+        __TUI_PrintAt barStart + barW - 1, y, __TUI_GLYPH_DOUBLE_VLINE
     ELSEIF isHovered _ORELSE __TUI.activeId = thisId THEN
         COLOR TUI_THEME_FILL_HOVER, origBg
-        __TUI_PrintAt barStart + w - 1, y, __TUI_GLYPH_VLINE
+        __TUI_PrintAt barStart + barW - 1, y, __TUI_GLYPH_VLINE
     ELSE
         COLOR TUI_THEME_TRACK_FG, origBg
-        __TUI_PrintAt barStart + w - 1, y, __TUI_GLYPH_VLINE
+        __TUI_PrintAt barStart + barW - 1, y, __TUI_GLYPH_VLINE
     END IF
 
-    ' 7. Progress percentage text (drawn non-destructively on caller's background)
-    COLOR origFg, origBg
-    __TUI_PrintAt barStart + w, y, " "
-    DIM pctStr AS STRING
-    IF maxVal > 0! THEN
-        DIM pctVal AS LONG: pctVal = _CLAMP(CLNG(normVal * 100!), 0, 100)
-        pctStr = RIGHT$("  " + _TOSTR$(pctVal), 3) + "%"
-        IF isHovered THEN
-            COLOR TUI_THEME_TEXT_BRIGHT_FG, origBg
+    ' 7. Progress percentage text (strictly within [x + w - 5 .. x + w - 1] when space allows)
+    IF showPct THEN
+        COLOR origFg, origBg
+        __TUI_PrintAt barStart + barW, y, " "
+        DIM pctStr AS STRING
+        IF maxVal > 0! THEN
+            DIM pctVal AS LONG: pctVal = _CLAMP(CLNG(normVal * 100!), 0, 100)
+            pctStr = RIGHT$("  " + _TOSTR$(pctVal), 3) + "%"
+            IF isHovered THEN
+                COLOR TUI_THEME_TEXT_BRIGHT_FG, origBg
+            ELSE
+                COLOR origFg, origBg
+            END IF
         ELSE
-            COLOR origFg, origBg
+            pctStr = "---%"
+            COLOR mutedFg, origBg
         END IF
-    ELSE
-        pctStr = " ---%"
-        COLOR mutedFg, origBg
+        __TUI_PrintAt barStart + barW + 1, y, pctStr
     END IF
-    __TUI_PrintAt barStart + w + 1, y, pctStr
 
     COLOR origFg, origBg
     TUI_ProgressBar = targetVal
 END FUNCTION
 
-''' @brief Renders an interactive master volume slider with steppers and sunken trough.
+''' @brief Renders an interactive slider with steppers, sunken trough, and percentage strictly inside [x .. x + w - 1].
 ''' @param x Character column.
 ''' @param y Character row.
-''' @param w Width of slider capsule in characters (steppers, caps, and track).
+''' @param w Total control width in characters (including optional label, capsule, and percentage readout).
 ''' @param curVal Current single-precision value.
 ''' @param minVal Minimum allowed value.
 ''' @param maxVal Maximum allowed value.
-''' @param label Text prefix label (e.g. "VOL").
+''' @param label Text prefix label (omitted automatically if w is too narrow).
 ''' @return Updated value if changed, or curVal if unchanged.
 FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, minVal AS SINGLE, maxVal AS SINGLE, label AS STRING) AS SINGLE
     SHARED __TUI AS __TUI_Context
+
+    IF w < 5 THEN
+        TUI_Slider = curVal
+        EXIT FUNCTION
+    END IF
 
     DIM origFg AS _UNSIGNED LONG: origFg = _DEFAULTCOLOR
     DIM origBg AS _UNSIGNED LONG: origBg = _BACKGROUNDCOLOR
@@ -2046,17 +2062,35 @@ FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, minVal A
         __TUI_SetFocus thisId, _TRUE
     END IF
 
+    ' Partition total width w into [label + " "] + [slider capsule] + [" 100%"] without exceeding [x .. x + w - 1]
+    CONST SL_MIN_BAR_W& = 5&
+    CONST SL_SUFFIX_W& = 5&
     DIM labelLen AS LONG: labelLen = LEN(dispLabel)
-    DIM barStart AS LONG: barStart = x + labelLen + 1
-    DIM innerW AS LONG: innerW = _MAX(1, w - 4)
+    DIM prefixW AS LONG: prefixW = 0
+    IF labelLen > 0 THEN prefixW = labelLen + 1
+    DIM showPct AS _BYTE: showPct = (w >= SL_SUFFIX_W + SL_MIN_BAR_W)
+    DIM barW AS LONG
+    IF showPct THEN
+        IF w < prefixW + SL_SUFFIX_W + SL_MIN_BAR_W THEN
+            labelLen = 0
+            prefixW = 0
+        END IF
+        barW = w - prefixW - SL_SUFFIX_W
+    ELSE
+        labelLen = 0
+        prefixW = 0
+        barW = w
+    END IF
+
+    DIM barStart AS LONG: barStart = x + prefixW
+    DIM innerW AS LONG: innerW = _MAX(1, barW - 4)
     DIM xTrack AS LONG: xTrack = barStart + 2
     DIM xStepL AS LONG: xStepL = barStart
-    DIM xStepR AS LONG: xStepR = barStart + w - 1
+    DIM xStepR AS LONG: xStepR = barStart + barW - 1
 
-    ' Entire slider bounding box (label + space + capsule + space + percentage)
-    DIM totalW AS LONG: totalW = labelLen + 1 + w + 5
+    ' Entire slider bounding box strictly covers [x .. x + w - 1]
     DIM b AS Bounds2f
-    Bounds2f_Set x, y, x + totalW - 0.001!, y + 0.999!, b
+    Bounds2f_Set x, y, x + w - 0.001!, y + 0.999!, b
     DIM isHovered AS _BYTE
     IF NOT __TUI_IsInputBlocked THEN
         isHovered = Bounds2f_ContainsPoint(b, __TUI.mousePos) _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId)
@@ -2264,17 +2298,19 @@ FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, minVal A
     END IF
     __TUI_PrintAt xStepR, y, __TUI_GLYPH_RIGHT_ARROW
 
-    ' 9. Percentage readout (columns barStart + w + 1 to barStart + w + 4)
-    COLOR origFg, origBg
-    __TUI_PrintAt barStart + w, y, " "
-    DIM pctVal AS LONG: pctVal = CLNG(normVal * 100!)
-    DIM pctStr AS STRING: pctStr = RIGHT$("  " + _TOSTR$(pctVal), 3) + "%"
-    IF isHovered THEN
-        COLOR TUI_THEME_TEXT_BRIGHT_FG, origBg
-    ELSE
+    ' 9. Percentage readout (strictly within [x + w - 5 .. x + w - 1] when space allows)
+    IF showPct THEN
         COLOR origFg, origBg
+        __TUI_PrintAt barStart + barW, y, " "
+        DIM pctVal AS LONG: pctVal = CLNG(normVal * 100!)
+        DIM pctStr AS STRING: pctStr = RIGHT$("  " + _TOSTR$(pctVal), 3) + "%"
+        IF isHovered THEN
+            COLOR TUI_THEME_TEXT_BRIGHT_FG, origBg
+        ELSE
+            COLOR origFg, origBg
+        END IF
+        __TUI_PrintAt barStart + barW + 1, y, pctStr
     END IF
-    __TUI_PrintAt barStart + w + 1, y, pctStr
 
     COLOR origFg, origBg
     TUI_Slider = updatedVal

@@ -21,6 +21,7 @@ Test_DisabledMenuAndControls
 Test_Accelerators
 Test_InitialAndDisabledFocus
 Test_EditableNumberSpinner
+Test_SliderAndProgressBounds
 
 TEST_END_ALL
 
@@ -802,6 +803,71 @@ SUB Test_EditableNumberSpinner ()
 
     TUI_SetModalState _FALSE, 0, 0, 0, 0
     Test_SetKey 0
+    _FREEIMAGE surf
+    TEST_CASE_END
+END SUB
+
+''' @brief Verifies TUI_Slider and TUI_ProgressBar never render outside [x .. x + w - 1] (including percentage text).
+SUB Test_SliderAndProgressBounds ()
+    TEST_CASE_BEGIN "Slider and ProgressBar strict total-width bounds"
+
+    DIM surf AS LONG: surf = _NEWIMAGE(400, 160, 32)
+    TEST_REQUIRE surf < _INVALID_IMAGE, "create surface"
+    IF TEST_ABORTED THEN
+        TEST_CASE_END
+        EXIT SUB
+    END IF
+
+    CONST SENTINEL~& = &HFFFF00FF~&
+    DIM oldDest AS LONG: oldDest = _DEST
+    _DEST surf
+    TUI_SetSurface surf, 16, 0, 0
+
+    ' Check TUI_Slider(5, 2, 39, 128!, 1!, 255!, "&THR") -> strictly cols 5..43 (pixels 32..343)
+    CLS , SENTINEL
+    TUI_Begin
+    DIM sVal AS SINGLE: sVal = TUI_Slider(5, 2, 39, 128!, 1!, 255!, "&THR")
+    TUI_End
+    _SOURCE surf
+    TEST_CHECK POINT(TUI_CellToPixelX(4) + 7, TUI_CellToPixelY(2) + 8) = SENTINEL, "slider does not draw left of x"
+    TEST_CHECK POINT(TUI_CellToPixelX(44), TUI_CellToPixelY(2) + 8) = SENTINEL, "slider does not draw right of x+w-1"
+    TEST_CHECK POINT(TUI_CellToPixelX(43) + 7, TUI_CellToPixelY(2) + 8) <> SENTINEL, "slider percentage reaches right edge x+w-1"
+
+    ' Narrow TUI_Slider(5, 2, 10, 100!, 0!, 100!, "THR") drops label cleanly and stays inside cols 5..14
+    CLS , SENTINEL
+    TUI_Begin
+    sVal = TUI_Slider(5, 2, 10, 100!, 0!, 100!, "THR")
+    TUI_End
+    _SOURCE surf
+    TEST_CHECK POINT(TUI_CellToPixelX(4) + 7, TUI_CellToPixelY(2) + 8) = SENTINEL, "narrow slider does not draw left of x"
+    TEST_CHECK POINT(TUI_CellToPixelX(15), TUI_CellToPixelY(2) + 8) = SENTINEL, "narrow slider does not draw right of x+w-1"
+
+    ' Very narrow TUI_Slider(5, 2, 6, 50!, 0!, 100!, "THR") omits percentage and stays inside cols 5..10
+    CLS , SENTINEL
+    TUI_Begin
+    sVal = TUI_Slider(5, 2, 6, 50!, 0!, 100!, "THR")
+    TUI_End
+    _SOURCE surf
+    TEST_CHECK POINT(TUI_CellToPixelX(11), TUI_CellToPixelY(2) + 8) = SENTINEL, "minimal slider omits percentage beyond x+w-1"
+
+    ' Check TUI_ProgressBar(5, 4, 20, 0!, 0!, "POS:") -> strictly cols 5..24 (even "---%" case)
+    CLS , SENTINEL
+    TUI_Begin
+    DIM pbVal AS LONG: pbVal = TUI_ProgressBar(5, 4, 20, 0!, 0!, "POS:")
+    TUI_End
+    _SOURCE surf
+    TEST_CHECK POINT(TUI_CellToPixelX(4) + 7, TUI_CellToPixelY(4) + 8) = SENTINEL, "progress bar does not draw left of x"
+    TEST_CHECK POINT(TUI_CellToPixelX(25), TUI_CellToPixelY(4) + 8) = SENTINEL, "progress bar (---%) does not draw right of x+w-1"
+
+    ' Check TUI_ProgressBar(5, 4, 10, 50!, 100!, "POS:") drops label and stays inside cols 5..14
+    CLS , SENTINEL
+    TUI_Begin
+    pbVal = TUI_ProgressBar(5, 4, 10, 50!, 100!, "POS:")
+    TUI_End
+    _SOURCE surf
+    TEST_CHECK POINT(TUI_CellToPixelX(15), TUI_CellToPixelY(4) + 8) = SENTINEL, "narrow progress bar does not draw right of x+w-1"
+
+    _DEST oldDest
     _FREEIMAGE surf
     TEST_CASE_END
 END SUB

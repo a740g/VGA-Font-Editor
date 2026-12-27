@@ -536,24 +536,24 @@ DECLARE FUNCTION TUI_ToggleButtonEx (x AS LONG, y AS LONG, w AS LONG, text AS ST
 ''' @return _TRUE if clicked/confirmed to toggle state.
 DECLARE FUNCTION TUI_ToggleButton (x AS LONG, y AS LONG, w AS LONG, text AS STRING, isToggled AS _BYTE) AS _BYTE
 
-''' @brief Renders an interactive progress bar with label, percentage, and real-time scrub.
+''' @brief Renders an interactive progress bar with optional label and percentage strictly inside [x .. x + w - 1].
 ''' @param x Character column.
 ''' @param y Character row.
-''' @param w Total bar width in characters including side caps.
+''' @param w Total control width in characters (including optional label, bar capsule, and percentage readout).
 ''' @param curVal Current numeric value (supports fractional progress).
 ''' @param maxVal Maximum value.
-''' @param label Text prefix label (e.g. "POS:").
+''' @param label Text prefix label (omitted automatically if w is too narrow).
 ''' @return Target position if clicked, dragged, or nudged; or -1 if no interaction occurred.
 DECLARE FUNCTION TUI_ProgressBar (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, maxVal AS SINGLE, label AS STRING) AS LONG
 
-''' @brief Renders an interactive slider with steppers and sunken trough.
+''' @brief Renders an interactive slider with steppers, sunken trough, and percentage strictly inside [x .. x + w - 1].
 ''' @param x Character column.
 ''' @param y Character row.
-''' @param w Width of slider capsule in characters (steppers, caps, and track).
+''' @param w Total control width in characters (including optional label, capsule, and percentage readout).
 ''' @param curVal Current single-precision value.
 ''' @param minVal Minimum allowed value.
 ''' @param maxVal Maximum allowed value.
-''' @param label Text prefix label (e.g. "THR").
+''' @param label Text prefix label (omitted automatically if w is too narrow).
 ''' @return Updated value if changed, or curVal if unchanged.
 DECLARE FUNCTION TUI_Slider (x AS LONG, y AS LONG, w AS LONG, curVal AS SINGLE, minVal AS SINGLE, maxVal AS SINGLE, label AS STRING) AS SINGLE
 
