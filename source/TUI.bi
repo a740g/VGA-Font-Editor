@@ -124,6 +124,7 @@ TYPE __TUI_Context
     mouseUpCell AS Vector2f ' Left-button release position in 1-based cell coords
     mousePressedL AS _BYTE ' Left mouse button pressed down this frame
     mouseClickedL AS _BYTE ' Left mouse button released (clicked) this frame
+    mouseDoubleClickedL AS _BYTE ' Left mouse button double-clicked this frame
     mouseDownL AS _BYTE ' Left mouse button held down this frame
     mousePressedR AS _BYTE ' Right mouse button pressed down this frame
     mouseClickedR AS _BYTE ' Right mouse button released (clicked) this frame

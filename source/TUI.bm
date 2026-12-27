@@ -402,7 +402,7 @@ FUNCTION TUI_ListView (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS ST
     DIM isDirNavKey AS _BYTE
     isDirNavKey = (lvKey = _KEY_UP _ORELSE lvKey = 100208& _ORELSE lvKey = _KEY_DOWN _ORELSE lvKey = 100202& _ORELSE lvKey = _KEY_PAGEUP _ORELSE lvKey = 100209& _ORELSE lvKey = _KEY_PAGEDOWN _ORELSE lvKey = 100203& _ORELSE lvKey = _KEY_HOME _ORELSE lvKey = 100207& _ORELSE lvKey = _KEY_END _ORELSE lvKey = 100201&)
 
-    IF opts.hoverSelect _ANDALSO NOT isDirNavKey _ANDALSO canInteract _ANDALSO totalItems > 0 THEN
+    IF opts.hoverSelect _ANDALSO NOT isDirNavKey _ANDALSO canInteract _ANDALSO totalItems > 0 _ANDALSO (__TUI.mousePos.x <> __TUI.prevMousePos.x _ORELSE __TUI.mousePos.y <> __TUI.prevMousePos.y) THEN
         DIM hovRowXOk AS _BYTE: hovRowXOk = (__TUI.mousePos.x >= x _ANDALSO __TUI.mousePos.x <= x + textW - 0.001!)
         DIM hovRowYOk AS _BYTE: hovRowYOk = (__TUI.mousePos.y >= y _ANDALSO __TUI.mousePos.y <= y + h - 0.001!)
         IF hovRowXOk _ANDALSO hovRowYOk THEN
@@ -413,14 +413,11 @@ FUNCTION TUI_ListView (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS ST
         END IF
     END IF
 
-    ' Keyboard navigation runs on the list itself (works even when totalItems <= h and V-scrollbar is disabled)
-    DIM listClientBounds AS Bounds2f
-    Bounds2f_Set x, y, x + w - 0.001!, y + h - 0.001!, listClientBounds
+    ' Keyboard navigation requires list focus (hover alone must never hijack arrow keys or Enter)
     DIM isListFocused AS _BYTE: isListFocused = (__TUI.focusedId = thisId _ANDALSO __TUI.hasNavFocus)
     DIM isVScrollFocused AS _BYTE: isVScrollFocused = (__TUI.focusedId = thisId + 1 _ANDALSO __TUI.hasNavFocus)
-    DIM isListHovered AS _BYTE: isListHovered = canInteract _ANDALSO Bounds2f_ContainsPoint(listClientBounds, __TUI.mousePos)
 
-    IF isListHovered _ORELSE isListFocused _ORELSE isVScrollFocused THEN
+    IF isListFocused _ORELSE isVScrollFocused THEN
         IF NOT __TUI_IsInputBlocked _ANDALSO (__TUI.activeId = 0 _ORELSE __TUI.activeId = thisId) THEN
             DIM pageStep AS LONG: pageStep = _MAX(1, h - 1)
             SELECT CASE lvKey
@@ -466,23 +463,20 @@ FUNCTION TUI_ListView (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS ST
                     END IF
                     Input_ConsumeKeyboardKey
                 CASE 0
-                    IF isListFocused _ORELSE isVScrollFocused THEN
-                        IF __TUI.navConfirm THEN
-                            IF selectedIdx >= 1 _ANDALSO selectedIdx <= totalItems THEN
-                                itemActivated = selectedIdx
-                            END IF
-                            __TUI.navConfirm = _FALSE
-                            Input_ConsumeKeyboardKey
-                        ELSEIF totalItems > 0 THEN
-                            IF Input_NavUp THEN
-                                selectedIdx = _MAX(1, selectedIdx - 1)
-                                IF selectedIdx < scrollOffset THEN scrollOffset = selectedIdx
-                                Input_ConsumeNav
-                            ELSEIF Input_NavDown THEN
-                                selectedIdx = _MIN(totalItems, selectedIdx + 1)
-                                IF selectedIdx >= scrollOffset + h THEN scrollOffset = selectedIdx - h + 1
-                                Input_ConsumeNav
-                            END IF
+                    IF Input_GetGamepadButtonPressed(INPUT_GAMEPAD_BUTTON_A, 1) THEN
+                        IF selectedIdx >= 1 _ANDALSO selectedIdx <= totalItems THEN
+                            itemActivated = selectedIdx
+                        END IF
+                        __TUI.navConfirm = _FALSE
+                    ELSEIF totalItems > 0 THEN
+                        IF Input_NavUp THEN
+                            selectedIdx = _MAX(1, selectedIdx - 1)
+                            IF selectedIdx < scrollOffset THEN scrollOffset = selectedIdx
+                            Input_ConsumeNav
+                        ELSEIF Input_NavDown THEN
+                            selectedIdx = _MIN(totalItems, selectedIdx + 1)
+                            IF selectedIdx >= scrollOffset + h THEN scrollOffset = selectedIdx - h + 1
+                            Input_ConsumeNav
                         END IF
                     END IF
             END SELECT
@@ -539,13 +533,13 @@ FUNCTION TUI_ListView (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS ST
             END IF
 
             IF isRowHovered _ANDALSO __TUI.mousePressedL THEN
-                __TUI_SetFocus thisId, _FALSE
+                __TUI_SetFocus thisId, _TRUE
             END IF
 
             IF isRowHovered _ANDALSO (__TUI.activeId = 0 _ORELSE (__TUI.activeId = thisId _ANDALSO __TUI.activePart <> __TUI_PART_THUMB_V)) _ANDALSO TUI_IsMouseClickedInBounds(rowBounds) THEN
                 selectedIdx = itemIdx
                 isSelected = _TRUE
-                itemActivated = itemIdx
+                IF __TUI.mouseDoubleClickedL THEN itemActivated = itemIdx
                 __TUI.activeId = 0
                 __TUI.activePart = __TUI_PART_NONE
                 TUI_ConsumeClick
@@ -1110,6 +1104,7 @@ SUB TUI_Begin ()
     __TUI.mousePressedL = Input_WasMouseButtonPressed(INPUT_MOUSE_BUTTON_LEFT)
     __TUI.mouseDownL = Input_IsMouseButtonDown(INPUT_MOUSE_BUTTON_LEFT)
     __TUI.mouseClickedL = Input_WasMouseButtonClicked(INPUT_MOUSE_BUTTON_LEFT)
+    __TUI.mouseDoubleClickedL = Input_WasMouseButtonDoubleClicked(INPUT_MOUSE_BUTTON_LEFT)
     __TUI.mousePressedR = Input_WasMouseButtonPressed(INPUT_MOUSE_BUTTON_RIGHT)
     __TUI.mouseClickedR = Input_WasMouseButtonClicked(INPUT_MOUSE_BUTTON_RIGHT)
 
@@ -1241,6 +1236,7 @@ END SUB
 SUB TUI_ConsumeClick ()
     SHARED __TUI AS __TUI_Context
     __TUI.mouseClickedL = _FALSE
+    __TUI.mouseDoubleClickedL = _FALSE
     Input_ConsumeMouseButtonClick INPUT_MOUSE_BUTTON_LEFT
 END SUB
 
@@ -1284,6 +1280,8 @@ SUB TUI_SetModalState (active AS _BYTE, x AS LONG, y AS LONG, w AS LONG, h AS LO
             __TUI.spinnerEditId = 0
             __TUI.spinnerEditText = _STR_EMPTY
             __TUI.spinnerEditReplace = _FALSE
+            __TUI.mouseDoubleClickedL = _FALSE
+            Input_ConsumeMouseButtonDoubleClick INPUT_MOUSE_BUTTON_LEFT
         END IF
     ELSE
         Bounds2f_Set 0!, 0!, 0!, 0!, __TUI.modalBounds
@@ -1294,6 +1292,8 @@ SUB TUI_SetModalState (active AS _BYTE, x AS LONG, y AS LONG, w AS LONG, h AS LO
             __TUI.spinnerEditId = 0
             __TUI.spinnerEditText = _STR_EMPTY
             __TUI.spinnerEditReplace = _FALSE
+            __TUI.mouseDoubleClickedL = _FALSE
+            Input_ConsumeMouseButtonDoubleClick INPUT_MOUSE_BUTTON_LEFT
         END IF
     END IF
     __TUI.inModal = _FALSE

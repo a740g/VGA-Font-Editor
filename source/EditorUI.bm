@@ -1277,7 +1277,7 @@ SUB __EditorUI_ModalBrowser (edState AS Editor_State, browserFiles() AS STRING, 
 
     IF edState.browserCount > 0 THEN
         DIM listOpts AS TUI_ListOptions
-        listOpts.hoverSelect = _TRUE
+        listOpts.hoverSelect = _FALSE
         listOpts.gapWidth = 1
         DIM dummyMask(1 TO 1) AS _BYTE
         DIM activated AS LONG
@@ -1295,7 +1295,7 @@ SUB __EditorUI_ModalBrowser (edState AS Editor_State, browserFiles() AS STRING, 
     IF TUI_Button(MX + 54, MY + MH - 5, 18, "&Cancel", _FALSE) THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Close the font browser without opening a file (Esc)."
     IF edState.browserCount > 0 _ANDALSO LEN(TUI_GetHelp) = 0 THEN
-        TUI_SetHelp "Browse fonts/: use arrows, mouse wheel, or click to select a font file."
+        TUI_SetHelp "Browse fonts/: click to select, double-click or Enter to open, arrows/wheel to scroll."
     END IF
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 

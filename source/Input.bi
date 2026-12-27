@@ -161,6 +161,8 @@ CONST INPUT_MOUSE_BUTTON_7& = 7&
 CONST INPUT_MOUSE_BUTTON_8& = 8&
 CONST INPUT_MOUSE_BUTTON_FIRST& = INPUT_MOUSE_BUTTON_1
 CONST INPUT_MOUSE_BUTTON_LAST& = INPUT_MOUSE_BUTTON_8
+CONST INPUT_MOUSE_DOUBLE_CLICK_MS&& = 500&& ' Windows default double-click interval (ms)
+CONST INPUT_MOUSE_DOUBLE_CLICK_DIST! = 4! ' Windows default double-click tolerance (pixels per axis)
 
 ' Gamepad Button Constants (Standard 10-Button Layout)
 CONST INPUT_GAMEPAD_BUTTON_A& = 1&
@@ -320,6 +322,20 @@ DECLARE FUNCTION Input_GetMouseButtonClicked (button AS LONG) AS _BYTE
 ''' @brief Explicitly consumes the mouse button clicked flag.
 ''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
 DECLARE SUB Input_ConsumeMouseButtonClick (button AS LONG)
+
+''' @brief Checks if a mouse button was double-clicked during this frame.
+''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
+''' @return _TRUE if double-clicked this frame, _FALSE otherwise.
+DECLARE FUNCTION Input_WasMouseButtonDoubleClicked (button AS LONG) AS _BYTE
+
+''' @brief Checks if a mouse button was double-clicked during this frame and consumes the flag.
+''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
+''' @return _TRUE if double-clicked this frame, _FALSE otherwise.
+DECLARE FUNCTION Input_GetMouseButtonDoubleClicked (button AS LONG) AS _BYTE
+
+''' @brief Explicitly consumes the mouse button double-clicked flag and clears pending click pairing state.
+''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
+DECLARE SUB Input_ConsumeMouseButtonDoubleClick (button AS LONG)
 
 ''' @brief Explicitly consumes the mouse button pressed flag.
 ''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).

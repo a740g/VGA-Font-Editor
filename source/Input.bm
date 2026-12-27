@@ -15,8 +15,11 @@ TYPE __Input_MouseButtonState
     isDown AS _BYTE
     wasPressed AS _BYTE
     wasClicked AS _BYTE
+    wasDoubleClicked AS _BYTE
     downPosition AS Vector2f
     upPosition AS Vector2f
+    lastClickPos AS Vector2f
+    lastClickTimeMs AS _INTEGER64
     clickedBounds AS Bounds2f
 END TYPE
 
@@ -173,6 +176,7 @@ SUB Input_Update ()
     FOR i = INPUT_MOUSE_BUTTON_FIRST TO INPUT_MOUSE_BUTTON_LAST
         __Input.mse.button(i).wasPressed = _FALSE
         __Input.mse.button(i).wasClicked = _FALSE
+        __Input.mse.button(i).wasDoubleClicked = _FALSE
     NEXT i
 
     ' 3. Process Pending Mouse Events
@@ -196,6 +200,18 @@ SUB Input_Update ()
                 __Input.mse.button(i).clickedBounds.rb = __Input.mse.position
                 Bounds2f_Sanitize __Input.mse.button(i).clickedBounds
                 __Input.mse.button(i).wasClicked = _TRUE
+
+                DIM clickMs AS _INTEGER64: clickMs = Time_GetMilliseconds
+                DIM elapsedMs AS _INTEGER64: elapsedMs = clickMs - __Input.mse.button(i).lastClickTimeMs
+                DIM sameSpot AS _BYTE
+                sameSpot = (ABS(__Input.mse.position.x - __Input.mse.button(i).lastClickPos.x) <= INPUT_MOUSE_DOUBLE_CLICK_DIST) _ANDALSO (ABS(__Input.mse.position.y - __Input.mse.button(i).lastClickPos.y) <= INPUT_MOUSE_DOUBLE_CLICK_DIST)
+                IF __Input.mse.button(i).lastClickTimeMs > 0 _ANDALSO elapsedMs >= 0 _ANDALSO elapsedMs <= INPUT_MOUSE_DOUBLE_CLICK_MS _ANDALSO sameSpot THEN
+                    __Input.mse.button(i).wasDoubleClicked = _TRUE
+                    __Input.mse.button(i).lastClickTimeMs = 0
+                ELSE
+                    __Input.mse.button(i).lastClickTimeMs = clickMs
+                    __Input.mse.button(i).lastClickPos = __Input.mse.position
+                END IF
             END IF
 
             __Input.mse.button(i).isDown = currentDown
@@ -595,6 +611,37 @@ SUB Input_ConsumeMouseButtonClick (button AS LONG)
     SHARED __Input AS __Input
     IF button >= INPUT_MOUSE_BUTTON_FIRST _ANDALSO button <= INPUT_MOUSE_BUTTON_LAST THEN
         __Input.mse.button(button).wasClicked = _FALSE
+    END IF
+END SUB
+
+''' @brief Checks if a mouse button was double-clicked during this frame.
+''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
+''' @return _TRUE if double-clicked this frame, _FALSE otherwise.
+FUNCTION Input_WasMouseButtonDoubleClicked (button AS LONG) AS _BYTE
+    SHARED __Input AS __Input
+    IF button >= INPUT_MOUSE_BUTTON_FIRST _ANDALSO button <= INPUT_MOUSE_BUTTON_LAST THEN
+        Input_WasMouseButtonDoubleClicked = __Input.mse.button(button).wasDoubleClicked
+    END IF
+END FUNCTION
+
+''' @brief Checks if a mouse button was double-clicked during this frame and consumes the flag.
+''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
+''' @return _TRUE if double-clicked this frame, _FALSE otherwise.
+FUNCTION Input_GetMouseButtonDoubleClicked (button AS LONG) AS _BYTE
+    SHARED __Input AS __Input
+    IF button >= INPUT_MOUSE_BUTTON_FIRST _ANDALSO button <= INPUT_MOUSE_BUTTON_LAST THEN
+        Input_GetMouseButtonDoubleClicked = __Input.mse.button(button).wasDoubleClicked
+        __Input.mse.button(button).wasDoubleClicked = _FALSE
+    END IF
+END FUNCTION
+
+''' @brief Explicitly consumes the mouse button double-clicked flag and clears pending click pairing state.
+''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
+SUB Input_ConsumeMouseButtonDoubleClick (button AS LONG)
+    SHARED __Input AS __Input
+    IF button >= INPUT_MOUSE_BUTTON_FIRST _ANDALSO button <= INPUT_MOUSE_BUTTON_LAST THEN
+        __Input.mse.button(button).wasDoubleClicked = _FALSE
+        __Input.mse.button(button).lastClickTimeMs = 0
     END IF
 END SUB
 

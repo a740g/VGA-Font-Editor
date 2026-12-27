@@ -22,6 +22,7 @@ Test_Accelerators
 Test_InitialAndDisabledFocus
 Test_EditableNumberSpinner
 Test_SliderAndProgressBounds
+Test_ListViewWindowsBehavior
 
 TEST_END_ALL
 
@@ -878,6 +879,122 @@ SUB Test_SliderAndProgressBounds ()
     TEST_CASE_END
 END SUB
 
+''' @brief Verifies Windows-style TUI_ListView behavior and Input double-click pairing helpers.
+SUB Test_ListViewWindowsBehavior ()
+    SHARED __TUI AS __TUI_Context
+    TEST_CASE_BEGIN "Windows-style TUI_ListView and Input double-click"
+
+    DIM surf AS LONG: surf = _NEWIMAGE(320, 200, 32)
+    TEST_REQUIRE surf < _INVALID_IMAGE, "create surface"
+    IF TEST_ABORTED THEN
+        TEST_CASE_END
+        EXIT SUB
+    END IF
+
+    TUI_SetSurface surf, 16, 0, 0
+    TUI_SetModalState _FALSE, 0, 0, 0, 0
+
+    DIM items(1 TO 4) AS STRING
+    items(1) = "Alpha"
+    items(2) = "Beta"
+    items(3) = "Gamma"
+    items(4) = "Delta"
+    DIM mask(1 TO 1) AS _BYTE
+    DIM opts AS TUI_ListOptions
+    opts.hoverSelect = _FALSE
+    opts.gapWidth = 1
+
+    DIM AS LONG sel, scrollOff, hOff, act
+    sel = 1: scrollOff = 1: hOff = 1
+
+    ' Verify Input double-click pairing (time, distance, triple-click guard, consume)
+    Input_ConsumeMouseButtonDoubleClick INPUT_MOUSE_BUTTON_LEFT
+    TEST_CHECK_FALSE Test_SimMouseClick(INPUT_MOUSE_BUTTON_LEFT, 40, 40, 1000&&), "first click is not double-click"
+    TEST_CHECK_FALSE Test_SimMouseClick(INPUT_MOUSE_BUTTON_LEFT, 40, 50, 1200&&), "click >4px away is not double-click"
+    TEST_CHECK_FALSE Test_SimMouseClick(INPUT_MOUSE_BUTTON_LEFT, 40, 50, 1800&&), "click >500ms later is not double-click"
+    TEST_CHECK Test_SimMouseClick(INPUT_MOUSE_BUTTON_LEFT, 42, 52, 2100&&), "click within 4px and 500ms is double-click"
+    TEST_CHECK Input_GetMouseButtonDoubleClicked(INPUT_MOUSE_BUTTON_LEFT), "Get returns true once"
+    TEST_CHECK_FALSE Input_WasMouseButtonDoubleClicked(INPUT_MOUSE_BUTTON_LEFT), "Get consumes double-click flag"
+    TEST_CHECK_FALSE Test_SimMouseClick(INPUT_MOUSE_BUTTON_LEFT, 42, 52, 2200&&), "third click does not re-fire double-click"
+
+    ' Hovering row 3 without clicking must NOT change selection or steal keyboard focus
+    TUI_Begin
+    Vector2f_Set 3, 4, __TUI.mousePos
+    __TUI.focusedId = 99
+    __TUI.hasNavFocus = _TRUE
+    Test_SetKey _KEY_DOWN
+    act = TUI_ListView(2, 2, 20, 4, items(), 4, sel, scrollOff, hOff, mask(), opts)
+    TUI_End
+    TEST_CHECK sel = 1, "hover and unfocused Down do not change selection"
+    TEST_CHECK act = 0, "hover does not activate"
+    TEST_CHECK Test_GetKey = _KEY_DOWN, "unfocused hovered list leaves Down key unconsumed"
+
+    ' Single-click on row 2 selects and focuses list, does NOT activate
+    TUI_Begin
+    Vector2f_Set 3, 3, __TUI.mousePos
+    Vector2f_Set 3, 3, __TUI.mouseDownCell
+    Vector2f_Set 3, 3, __TUI.mouseUpCell
+    __TUI.mousePressedL = _TRUE
+    __TUI.mouseClickedL = _TRUE
+    __TUI.mouseDoubleClickedL = _FALSE
+    Test_SetKey 0
+    act = TUI_ListView(2, 2, 20, 4, items(), 4, sel, scrollOff, hOff, mask(), opts)
+    TUI_End
+    TEST_CHECK sel = 2, "single-click selects row 2"
+    TEST_CHECK act = 0, "single-click does not activate row 2"
+    TEST_CHECK __TUI.focusedId = 1 _ANDALSO __TUI.hasNavFocus, "single-click focuses list"
+
+    ' Double-click flag from Input activates clicked row 3 and consumes both flags
+    TUI_Begin
+    Vector2f_Set 3, 4, __TUI.mousePos
+    Vector2f_Set 3, 4, __TUI.mouseDownCell
+    Vector2f_Set 3, 4, __TUI.mouseUpCell
+    __TUI.mousePressedL = _TRUE
+    __TUI.mouseClickedL = _TRUE
+    __TUI.mouseDoubleClickedL = _TRUE
+    act = TUI_ListView(2, 2, 20, 4, items(), 4, sel, scrollOff, hOff, mask(), opts)
+    TEST_CHECK_FALSE __TUI.mouseDoubleClickedL, "TUI_ConsumeClick clears mouseDoubleClickedL"
+    TUI_End
+    TEST_CHECK sel = 3 _ANDALSO act = 3, "double-click selects and activates row 3"
+
+    ' Focused list handles Down arrow and Enter
+    TUI_Begin
+    __TUI.focusedId = 1
+    __TUI.hasNavFocus = _TRUE
+    __TUI.mousePressedL = _FALSE
+    __TUI.mouseClickedL = _FALSE
+    __TUI.mouseDoubleClickedL = _FALSE
+    Test_SetKey _KEY_DOWN
+    act = TUI_ListView(2, 2, 20, 4, items(), 4, sel, scrollOff, hOff, mask(), opts)
+    TUI_End
+    TEST_CHECK sel = 4, "focused Down arrow moves selection to row 4"
+
+    TUI_Begin
+    __TUI.focusedId = 1
+    __TUI.hasNavFocus = _TRUE
+    Test_SetKey INPUT_KEY_ENTER
+    act = TUI_ListView(2, 2, 20, 4, items(), 4, sel, scrollOff, hOff, mask(), opts)
+    TUI_End
+    TEST_CHECK act = 4, "focused Enter activates selected row 4"
+
+    ' Even with hoverSelect=_TRUE, a stationary mouse pointer must not hijack keyboard selection
+    opts.hoverSelect = _TRUE
+    sel = 4
+    TUI_Begin
+    __TUI.focusedId = 1
+    __TUI.hasNavFocus = _TRUE
+    Vector2f_Set 3, 2, __TUI.mousePos
+    Vector2f_Set 3, 2, __TUI.prevMousePos
+    Test_SetKey 0
+    act = TUI_ListView(2, 2, 20, 4, items(), 4, sel, scrollOff, hOff, mask(), opts)
+    TUI_End
+    TEST_CHECK sel = 4, "stationary mouse does not snap selection when hoverSelect is enabled"
+
+    Test_SetKey 0
+    _FREEIMAGE surf
+    TEST_CASE_END
+END SUB
+
 '$INCLUDE:'../source/Bounds2f.bm'
 '$INCLUDE:'../source/Input.bm'
 '$INCLUDE:'../source/Time.bm'
@@ -896,4 +1013,26 @@ END SUB
 FUNCTION Test_GetKey () AS LONG
     SHARED __Input AS __Input
     Test_GetKey = __Input.kbdKeyCode
+END FUNCTION
+
+''' @brief Test helper running Input's double-click pairing rule with deterministic coordinates and timestamp.
+''' @param button Mouse button index.
+''' @param px Click X coordinate in pixels.
+''' @param py Click Y coordinate in pixels.
+''' @param clickMs Click timestamp in milliseconds.
+''' @return _TRUE when Input records a double-click event.
+FUNCTION Test_SimMouseClick (button AS LONG, px AS SINGLE, py AS SINGLE, clickMs AS _INTEGER64) AS _BYTE
+    SHARED __Input AS __Input
+    __Input.mse.button(button).wasDoubleClicked = _FALSE
+    DIM elapsedMs AS _INTEGER64: elapsedMs = clickMs - __Input.mse.button(button).lastClickTimeMs
+    DIM sameSpot AS _BYTE
+    sameSpot = (ABS(px - __Input.mse.button(button).lastClickPos.x) <= INPUT_MOUSE_DOUBLE_CLICK_DIST) _ANDALSO (ABS(py - __Input.mse.button(button).lastClickPos.y) <= INPUT_MOUSE_DOUBLE_CLICK_DIST)
+    IF __Input.mse.button(button).lastClickTimeMs > 0 _ANDALSO elapsedMs >= 0 _ANDALSO elapsedMs <= INPUT_MOUSE_DOUBLE_CLICK_MS _ANDALSO sameSpot THEN
+        __Input.mse.button(button).wasDoubleClicked = _TRUE
+        __Input.mse.button(button).lastClickTimeMs = 0
+    ELSE
+        __Input.mse.button(button).lastClickTimeMs = clickMs
+        Vector2f_Set px, py, __Input.mse.button(button).lastClickPos
+    END IF
+    Test_SimMouseClick = Input_WasMouseButtonDoubleClicked(button)
 END FUNCTION
