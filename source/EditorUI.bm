@@ -859,6 +859,24 @@ SUB __EditorUI_ModalOpenAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
         DIM scalerReq AS STRING: scalerReq = BitmapFont_GetScalerName(edState.impOpts.scaler)
         IF LEN(scalerReq) > 0 THEN
             edState.srcAtlasImg = _LOADIMAGE(edState.impPath, 32, scalerReq)
+            ' Strip spurious corner translucency produced by SXBR2/3/4 when the unscaled source was opaque
+            IF edState.srcAtlasImg < _INVALID_IMAGE _ANDALSO NOT edState.impOrigHasAlpha THEN
+                DIM scMem AS _MEM: scMem = _MEMIMAGE(edState.srcAtlasImg)
+                IF scMem.SIZE > 0 THEN
+                    DIM totalPx AS _INTEGER64: totalPx = _WIDTH(edState.srcAtlasImg)
+                    totalPx = totalPx * _HEIGHT(edState.srcAtlasImg)
+                    DIM pxIdx AS _INTEGER64
+                    DIM pxCol AS _UNSIGNED LONG
+                    FOR pxIdx = 0 TO totalPx - 1
+                        _MEMGET scMem, scMem.OFFSET + pxIdx * 4, pxCol
+                        IF _ALPHA32(pxCol) < 255 THEN
+                            pxCol = pxCol OR &HFF000000~&
+                            _MEMPUT scMem, scMem.OFFSET + pxIdx * 4, pxCol
+                        END IF
+                    NEXT pxIdx
+                    _MEMFREE scMem
+                END IF
+            END IF
         ELSE
             edState.srcAtlasImg = _LOADIMAGE(edState.impPath, 32)
         END IF
@@ -868,7 +886,13 @@ SUB __EditorUI_ModalOpenAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
 
     IF edState.impNeedsRefresh THEN
         IF edState.srcAtlasImg < _INVALID_IMAGE THEN
-            edState.impLastOk = BitmapFont_ImportAtlasImage(edState.previewFont, edState.srcAtlasImg, edState.impOpts)
+            DIM sf AS LONG: sf = BitmapFont_GetScalerFactor(edState.impOpts.scaler)
+            DIM effOpts AS BitmapFont_AtlasOptions: effOpts = edState.impOpts
+            effOpts.cellOffsetX = edState.impOpts.cellOffsetX * sf
+            effOpts.cellOffsetY = edState.impOpts.cellOffsetY * sf
+            effOpts.cellPadX = edState.impOpts.cellPadX * sf
+            effOpts.cellPadY = edState.impOpts.cellPadY * sf
+            edState.impLastOk = BitmapFont_ImportAtlasImage(edState.previewFont, edState.srcAtlasImg, effOpts)
             IF edState.impLastOk THEN
                 IF edState.previewFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE edState.previewFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE edState.previewFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE edState.previewFont.glyphH > EDITOR_GLYPH_H_MAX THEN
                     edState.impLastOk = _FALSE

@@ -59,6 +59,7 @@ DECLARE SUB BitmapFont_Free (fontData AS BitmapFont)
 DECLARE FUNCTION BitmapFont_ProbeFontSizes (fileName AS STRING, fontIndex AS LONG, outMinSize AS LONG, outMaxSize AS LONG) AS _BYTE
 DECLARE FUNCTION BitmapFont_ProbeFont (fileName AS STRING, outMinSize AS LONG, outMaxSize AS LONG, outMaxIndex AS LONG) AS _BYTE
 DECLARE FUNCTION BitmapFont_GetScalerName (scaler AS _UNSIGNED _BYTE) AS STRING
+DECLARE FUNCTION BitmapFont_GetScalerFactor (scaler AS _UNSIGNED _BYTE) AS LONG
 DECLARE FUNCTION BitmapFont_Load (fontData AS BitmapFont, fileName AS STRING, requestedHeight AS LONG) AS _BYTE
 DECLARE FUNCTION BitmapFont_ImportLoadFont (fontData AS BitmapFont, fileName AS STRING, options AS BitmapFont_LoadFontOptions) AS _BYTE
 DECLARE FUNCTION BitmapFont_LoadRaw (fontData AS BitmapFont, fileName AS STRING) AS _BYTE

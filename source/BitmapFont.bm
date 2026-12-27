@@ -381,6 +381,22 @@ FUNCTION BitmapFont_GetScalerName (scaler AS _UNSIGNED _BYTE) AS STRING
     END SELECT
 END FUNCTION
 
+''' @brief Returns the integer scale factor (1..4) for a BITMAPFONT_SCALER_* constant.
+''' @param scaler Scaler constant (BITMAPFONT_SCALER_*).
+''' @return Integer scale factor (1 for NONE, 2 for SXBR2/MMPX2/HQ2X*, 3 for SXBR3/HQ3X*, 4 for SXBR4).
+FUNCTION BitmapFont_GetScalerFactor (scaler AS _UNSIGNED _BYTE) AS LONG
+    SELECT CASE scaler
+        CASE BITMAPFONT_SCALER_SXBR2, BITMAPFONT_SCALER_MMPX2, BITMAPFONT_SCALER_HQ2XA, BITMAPFONT_SCALER_HQ2XB
+            BitmapFont_GetScalerFactor = 2
+        CASE BITMAPFONT_SCALER_SXBR3, BITMAPFONT_SCALER_HQ3XA, BITMAPFONT_SCALER_HQ3XB
+            BitmapFont_GetScalerFactor = 3
+        CASE BITMAPFONT_SCALER_SXBR4
+            BitmapFont_GetScalerFactor = 4
+        CASE ELSE
+            BitmapFont_GetScalerFactor = 1
+    END SELECT
+END FUNCTION
+
 ''' @brief Creates a resized copy of all 256 glyphs by cropping or padding the canvas according to alignment.
 ''' @param srcFont Source font instance.
 ''' @param dstFont Destination font instance. Safe when aliasing srcFont.
@@ -1304,8 +1320,21 @@ FUNCTION BitmapFont_ImportAtlas (fontData AS BitmapFont, fileName AS STRING, opt
     END IF
 
     DIM scalerName AS STRING: scalerName = BitmapFont_GetScalerName(options.scaler)
+    DIM scaleFactor AS LONG: scaleFactor = BitmapFont_GetScalerFactor(options.scaler)
+    DIM origHasAlpha AS _BYTE: origHasAlpha = _FALSE
     DIM imgHandle AS LONG
+
     IF LEN(scalerName) > 0 THEN
+        ' Inspect the unscaled image first because SXBR2/3/4 can lower alpha on opaque corner pixels
+        DIM origImg AS LONG: origImg = _LOADIMAGE(fileName, 32)
+        IF origImg < _INVALID_IMAGE THEN
+            DIM origMem AS _MEM: origMem = _MEMIMAGE(origImg)
+            IF origMem.SIZE > 0 THEN
+                origHasAlpha = __BitmapFont_HasTransparency(origMem, _WIDTH(origImg), _HEIGHT(origImg))
+                _MEMFREE origMem
+            END IF
+            _FREEIMAGE origImg
+        END IF
         imgHandle = _LOADIMAGE(fileName, 32, scalerName)
     ELSE
         imgHandle = _LOADIMAGE(fileName, 32)
@@ -1316,7 +1345,16 @@ FUNCTION BitmapFont_ImportAtlas (fontData AS BitmapFont, fileName AS STRING, opt
         EXIT FUNCTION
     END IF
 
-    DIM ok AS _BYTE: ok = BitmapFont_ImportAtlasImage(fontData, imgHandle, options)
+    DIM effOpts AS BitmapFont_AtlasOptions: effOpts = options
+    IF LEN(scalerName) > 0 THEN
+        IF NOT origHasAlpha THEN __BitmapFont_ForceOpaque imgHandle
+        effOpts.cellOffsetX = options.cellOffsetX * scaleFactor
+        effOpts.cellOffsetY = options.cellOffsetY * scaleFactor
+        effOpts.cellPadX = options.cellPadX * scaleFactor
+        effOpts.cellPadY = options.cellPadY * scaleFactor
+    END IF
+
+    DIM ok AS _BYTE: ok = BitmapFont_ImportAtlasImage(fontData, imgHandle, effOpts)
     _FREEIMAGE imgHandle
 
     IF ok THEN
@@ -1362,8 +1400,16 @@ FUNCTION BitmapFont_ImportAtlasImage (fontData AS BitmapFont, imgHandle AS LONG,
     DIM cols AS LONG: cols = options.gridCols
     DIM rows AS LONG: rows = options.gridRows
     IF cols = 0 _ANDALSO rows = 0 THEN
-        DIM availW AS LONG: availW = imgW - options.cellOffsetX
-        DIM availH AS LONG: availH = imgH - options.cellOffsetY
+        DIM sf AS LONG: sf = BitmapFont_GetScalerFactor(options.scaler)
+        DIM availW AS LONG, availH AS LONG
+        IF sf > 1 _ANDALSO (imgW MOD sf) = 0 _ANDALSO (imgH MOD sf) = 0 _ANDALSO (options.cellOffsetX MOD sf) = 0 _ANDALSO (options.cellOffsetY MOD sf) = 0 THEN
+            ' Auto-detect grid layout against unscaled dimensions so 2x/3x/4x scaling never changes 16x16 into 32x8
+            availW = (imgW - options.cellOffsetX) \ sf
+            availH = (imgH - options.cellOffsetY) \ sf
+        ELSE
+            availW = imgW - options.cellOffsetX
+            availH = imgH - options.cellOffsetY
+        END IF
         DIM div32x8 AS _BYTE: div32x8 = (availW >= 32 _ANDALSO availH >= 8 _ANDALSO (availW MOD 32) = 0 _ANDALSO (availH MOD 8) = 0)
         DIM div16x16 AS _BYTE: div16x16 = (availW >= 16 _ANDALSO availH >= 16 _ANDALSO (availW MOD 16) = 0 _ANDALSO (availH MOD 16) = 0)
 
@@ -2081,6 +2127,27 @@ FUNCTION __BitmapFont_IsLosslessFormat (fmt AS STRING) AS _BYTE
             __BitmapFont_IsLosslessFormat = _TRUE
     END SELECT
 END FUNCTION
+
+''' @brief Internal helper forcing all pixels of a 32-bpp image to full opacity (alpha = 255).
+''' @param imgHandle 32-bpp image handle to update in place.
+SUB __BitmapFont_ForceOpaque (imgHandle AS LONG)
+    IF imgHandle >= _INVALID_IMAGE THEN EXIT SUB
+    DIM memImg AS _MEM: memImg = _MEMIMAGE(imgHandle)
+    IF memImg.SIZE <= 0 THEN EXIT SUB
+
+    DIM totalPx AS _INTEGER64: totalPx = _WIDTH(imgHandle)
+    totalPx = totalPx * _HEIGHT(imgHandle)
+    DIM i AS _INTEGER64
+    DIM pxColor AS _UNSIGNED LONG
+    FOR i = 0 TO totalPx - 1
+        _MEMGET memImg, memImg.OFFSET + i * 4, pxColor
+        IF _ALPHA32(pxColor) < 255 THEN
+            pxColor = pxColor OR __BITMAPFONT_OPAQUE_BLACK
+            _MEMPUT memImg, memImg.OFFSET + i * 4, pxColor
+        END IF
+    NEXT i
+    _MEMFREE memImg
+END SUB
 
 ''' @brief Internal helper scanning a 32-bpp image memory buffer for any pixel with alpha < 255.
 ''' @param memImg Locked _MEM descriptor of the 32-bpp image.

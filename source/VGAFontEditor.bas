@@ -17,8 +17,8 @@ $VERSIONINFO:OriginalFilename='VGAFontEditor.exe'
 $VERSIONINFO:ProductName='VGA Font Editor'
 $VERSIONINFO:Web='https://github.com/a740g'
 $VERSIONINFO:Comments='https://github.com/a740g'
-$VERSIONINFO:FILEVERSION#=5,9,4,0
-$VERSIONINFO:PRODUCTVERSION#=5,9,4,0
+$VERSIONINFO:FILEVERSION#=5,9,5,0
+$VERSIONINFO:PRODUCTVERSION#=5,9,5,0
 $EXEICON:'./VGAFontEditor.ico'
 
 $RESIZE:SMOOTH
@@ -457,8 +457,27 @@ SUB App_BeginOpenAtlas (filePath AS STRING)
         EXIT SUB
     END IF
 
+    ' Record true opacity of the unscaled image so SXBR2/3/4 corner alpha never confuses BG: Auto
+    DIM origHasAlpha AS _BYTE: origHasAlpha = _FALSE
+    DIM srcMem AS _MEM: srcMem = _MEMIMAGE(img)
+    IF srcMem.SIZE > 0 THEN
+        DIM totalPx AS _INTEGER64: totalPx = _WIDTH(img)
+        totalPx = totalPx * _HEIGHT(img)
+        DIM pxIdx AS _INTEGER64
+        DIM pxCol AS _UNSIGNED LONG
+        FOR pxIdx = 0 TO totalPx - 1
+            _MEMGET srcMem, srcMem.OFFSET + pxIdx * 4, pxCol
+            IF _ALPHA32(pxCol) < 255 THEN
+                origHasAlpha = _TRUE
+                EXIT FOR
+            END IF
+        NEXT pxIdx
+        _MEMFREE srcMem
+    END IF
+
     App_State.srcAtlasImg = img
     App_State.impPath = filePath
+    App_State.impOrigHasAlpha = origHasAlpha
     App_State.impOpts.gridCols = 0
     App_State.impOpts.gridRows = 0
     App_State.impOpts.cellOffsetX = 0

@@ -9,7 +9,7 @@ $INCLUDEONCE
 '$INCLUDE:'TUI.bi'
 
 CONST EDITOR_APP_NAME = "VGA Font Editor"
-CONST EDITOR_APP_VERSION = "5.9.4"
+CONST EDITOR_APP_VERSION = "5.9.5"
 
 CONST EDITOR_SCREEN_W& = 1280&
 CONST EDITOR_SCREEN_H& = 720&
@@ -138,6 +138,7 @@ TYPE Editor_State
     ' Open Atlas modal fields
     impPath AS STRING
     impOpts AS BitmapFont_AtlasOptions
+    impOrigHasAlpha AS _BYTE
     impNeedsReloadImg AS _BYTE
     impNeedsRefresh AS _BYTE
     impLastOk AS _BYTE

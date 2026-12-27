@@ -85,7 +85,7 @@ TYPE BitmapFont_AtlasOptions
     bgColor AS _UNSIGNED LONG ' Used when bgMode = BITMAPFONT_BG_CUSTOM
     threshold AS _UNSIGNED _BYTE ' Cutoff 1..255 (default 128)
     invertPolarity AS _BYTE ' _TRUE to invert fg/bg during extraction
-    scaler AS _UNSIGNED _BYTE ' BITMAPFONT_SCALER_* (load-time _LOADIMAGE pixel scaler)
+    scaler AS _UNSIGNED _BYTE ' BITMAPFONT_SCALER_* (load-time _LOADIMAGE pixel scaler; offsets/pads are unscaled px in ImportAtlas)
 END TYPE
 
 ' Import options for QB64-PE _LOADFONT sources
@@ -190,6 +190,11 @@ DECLARE FUNCTION BitmapFont_SaveBDF (fontData AS BitmapFont, fileName AS STRING,
 ''' @param scaler Scaler constant (BITMAPFONT_SCALER_*).
 ''' @return Uppercase QB64-PE scaler name, or empty string for NONE.
 DECLARE FUNCTION BitmapFont_GetScalerName (scaler AS _UNSIGNED _BYTE) AS STRING
+
+''' @brief Returns the integer scale factor (1..4) for a BITMAPFONT_SCALER_* constant.
+''' @param scaler Scaler constant (BITMAPFONT_SCALER_*).
+''' @return Integer scale factor (1 for NONE, 2 for SXBR2/MMPX2/HQ2X*, 3 for SXBR3/HQ3X*, 4 for SXBR4).
+DECLARE FUNCTION BitmapFont_GetScalerFactor (scaler AS _UNSIGNED _BYTE) AS LONG
 
 ''' @brief Creates a resized copy of all 256 glyphs by cropping or padding the canvas according to alignment.
 ''' @param srcFont Source font instance.

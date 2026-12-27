@@ -715,6 +715,13 @@ SUB Test_AtlasScalers ()
     TEST_CHECK BitmapFont_GetScalerName(BITMAPFONT_SCALER_HQ3XA) = "HQ3XA", "HQ3XA name"
     TEST_CHECK BitmapFont_GetScalerName(BITMAPFONT_SCALER_HQ3XB) = "HQ3XB", "HQ3XB name"
 
+    TEST_CHECK BitmapFont_GetScalerFactor(BITMAPFONT_SCALER_NONE) = 1, "NONE factor 1"
+    TEST_CHECK BitmapFont_GetScalerFactor(BITMAPFONT_SCALER_SXBR2) = 2, "SXBR2 factor 2"
+    TEST_CHECK BitmapFont_GetScalerFactor(BITMAPFONT_SCALER_SXBR3) = 3, "SXBR3 factor 3"
+    TEST_CHECK BitmapFont_GetScalerFactor(BITMAPFONT_SCALER_SXBR4) = 4, "SXBR4 factor 4"
+    TEST_CHECK BitmapFont_GetScalerFactor(BITMAPFONT_SCALER_MMPX2) = 2, "MMPX2 factor 2"
+    TEST_CHECK BitmapFont_GetScalerFactor(BITMAPFONT_SCALER_HQ3XB) = 3, "HQ3XB factor 3"
+
     DIM fontA AS BitmapFont
     DIM opts AS BitmapFont_AtlasOptions
     opts.bgMode = BITMAPFONT_BG_AUTO
@@ -723,10 +730,27 @@ SUB Test_AtlasScalers ()
     opts.scaler = BITMAPFONT_SCALER_SXBR2
     TEST_REQUIRE BitmapFont_ImportAtlas(fontA, "../fonts/atlas/Font8x8.bmp", opts), "Font8x8 SXBR2"
     TEST_CHECK fontA.glyphW = 16 _ANDALSO fontA.glyphH = 16, "SXBR2 doubled 8x8 -> 16x16"
+    TEST_CHECK fontA.meta.detectedBgColor = &HFF040404~&, "SXBR2 preserves opaque border bg instead of alpha"
+
+    opts.scaler = BITMAPFONT_SCALER_SXBR4
+    TEST_REQUIRE BitmapFont_ImportAtlas(fontA, "../fonts/atlas/Font8x8.bmp", opts), "Font8x8 SXBR4"
+    TEST_CHECK fontA.glyphW = 32 _ANDALSO fontA.glyphH = 32, "SXBR4 quadrupled 8x8 -> 32x32"
+    TEST_CHECK fontA.meta.detectedBgColor = &HFF040404~&, "SXBR4 preserves opaque border bg instead of alpha"
 
     opts.scaler = BITMAPFONT_SCALER_HQ3XA
     TEST_REQUIRE BitmapFont_ImportAtlas(fontA, "../fonts/atlas/Font8x8.bmp", opts), "Font8x8 HQ3XA"
     TEST_CHECK fontA.glyphW = 24 _ANDALSO fontA.glyphH = 24, "HQ3XA tripled 8x8 -> 24x24"
+
+    ' 09x08_readabl_unknown.png (144x128) must stay 16x16 even after 2x scaling to 288x256
+    opts.scaler = BITMAPFONT_SCALER_MMPX2
+    TEST_REQUIRE BitmapFont_ImportAtlas(fontA, "../fonts/atlas/09x08_readabl_unknown.png", opts), "09x08 MMPX2"
+    TEST_CHECK fontA.meta.detectedCols = 16 _ANDALSO fontA.meta.detectedRows = 16, "MMPX2 keeps 16x16 grid"
+    TEST_CHECK fontA.glyphW = 18 _ANDALSO fontA.glyphH = 16, "MMPX2 doubled 9x8 -> 18x16"
+
+    opts.scaler = BITMAPFONT_SCALER_SXBR2
+    TEST_REQUIRE BitmapFont_ImportAtlas(fontA, "../fonts/atlas/09x08_readabl_unknown.png", opts), "09x08 SXBR2"
+    TEST_CHECK fontA.meta.detectedCols = 16 _ANDALSO fontA.meta.detectedRows = 16, "SXBR2 keeps 16x16 grid"
+    TEST_CHECK fontA.meta.detectedBgColor = &HFFFF00FF~&, "SXBR2 preserves magenta border bg"
 
     BitmapFont_Free fontA
     TEST_CASE_END
