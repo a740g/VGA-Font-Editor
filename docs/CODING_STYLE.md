@@ -57,6 +57,7 @@ Use a consistent pseudo-namespace for each module. Separate the namespace from t
 - Prefer descriptive verb-noun names for `SUB` and `FUNCTION` identifiers.
 - Use the same spelling and capitalization at every declaration and reference. QB64-PE is case-insensitive, so names differing only in case still collide. Give types, procedures and globals distinct names.
 - Respect QB64-PE's 40-character identifier limit, including namespace prefixes, separators and the private prefix.
+- In the main `.bas` program module (which is never included by other modules), omit the leading `__` private prefix and use `App_` (or `APP_` for constants) according to the identifier kind—for example `App_State`, `App_Save`, `App_Entry` and `APP_FPS`.
 
 ### Reserved identifiers and compiler workarounds
 
