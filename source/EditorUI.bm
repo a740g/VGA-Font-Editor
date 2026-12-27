@@ -218,7 +218,7 @@ FUNCTION EditorUI_DrawMenuBar (edState AS Editor_State) AS LONG
             dispName = "UNTITLED"
         END IF
         IF edState.isDirty THEN dispName = dispName + "*"
-        rightInfo = dispName + "  " + _TRIM$(STR$(edState.activeFont.glyphW)) + "x" + _TRIM$(STR$(edState.activeFont.glyphH))
+        rightInfo = dispName + "  " + _TOSTR$(edState.activeFont.glyphW) + "x" + _TOSTR$(edState.activeFont.glyphH)
     ELSE
         rightInfo = "No font loaded"
     END IF
@@ -395,7 +395,7 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
     IF edState.selectedGlyph >= 32 _ANDALSO edState.selectedGlyph <= 126 THEN
         gChar = " '" + CHR$(edState.selectedGlyph) + "'"
     END IF
-    DIM editTitle AS STRING: editTitle = "Edit #" + _TRIM$(STR$(edState.selectedGlyph)) + " (0x" + RIGHT$("0" + HEX$(edState.selectedGlyph), 2) + ")" + gChar
+    DIM editTitle AS STRING: editTitle = "Edit #" + _TOSTR$(edState.selectedGlyph) + " (0x" + RIGHT$("0" + HEX$(edState.selectedGlyph), 2) + ")" + gChar
     TUI_Panel 61, 2, 54, 31, editTitle, _FALSE, _TRUE
     TUI_Panel 61, 33, 54, 12, "Tiled Preview (4x4)", _FALSE, _TRUE
 
@@ -417,7 +417,7 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
             LINE (gridX + gc * cellW - 1, gridY + gr * cellH - 1)-(gridX + (gc + 1) * cellW - 2, gridY + (gr + 1) * cellH - 2), TUI_THEME_FILL_HOVER, B
             DIM hovChar AS STRING: hovChar = _STR_EMPTY
             IF hoverGlyph >= 32 _ANDALSO hoverGlyph <= 126 THEN hovChar = " '" + CHR$(hoverGlyph) + "'"
-            TUI_SetLastControlHelp "Glyph #" + _TRIM$(STR$(hoverGlyph)) + " (0x" + RIGHT$("0" + HEX$(hoverGlyph), 2) + ")" + hovChar + " - Click to select for editing."
+            TUI_SetLastControlHelp "Glyph #" + _TOSTR$(hoverGlyph) + " (0x" + RIGHT$("0" + HEX$(hoverGlyph), 2) + ")" + hovChar + " - Click to select for editing."
             IF pressedL THEN edState.selectedGlyph = hoverGlyph
         END IF
     END IF
@@ -441,8 +441,8 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
     IF edState.isDirty THEN fileLabel = fileLabel + " (modified)"
 
     TUI_Label 3, 34, 56, "File  : " + fileLabel, TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
-    TUI_Label 3, 35, 56, "Source: " + srcName + "  (" + _TRIM$(STR$(edState.activeFont.meta.originalWidth)) + "x" + _TRIM$(STR$(edState.activeFont.meta.originalHeight)) + ")", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
-    TUI_Label 3, 36, 56, "Size  : " + _TRIM$(STR$(edState.activeFont.glyphW)) + "x" + _TRIM$(STR$(edState.activeFont.glyphH)) + " px", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    TUI_Label 3, 35, 56, "Source: " + srcName + "  (" + _TOSTR$(edState.activeFont.meta.originalWidth) + "x" + _TOSTR$(edState.activeFont.meta.originalHeight) + ")", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+    TUI_Label 3, 36, 56, "Size  : " + _TOSTR$(edState.activeFont.glyphW) + "x" + _TOSTR$(edState.activeFont.glyphH) + " px", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
 
     IF edState.activeFont.glyphW = BITMAPFONT_PSF1_WIDTH _ANDALSO edState.activeFont.glyphH >= BITMAPFONT_PSF1_HEIGHT_MIN _ANDALSO edState.activeFont.glyphH <= BITMAPFONT_PSF1_HEIGHT_MAX THEN
         TUI_Label 3, 37, 56, "PSF1  : Compatible (8 x 1..255, mode 0)", TUI_THEME_STATUS_OK_FG, TUI_THEME_SURFACE_BG
@@ -450,7 +450,7 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
         TUI_Label 3, 37, 56, "PSF1  : Needs conversion on save", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
     END IF
 
-    TUI_Label 3, 38, 56, "Glyph : #" + _TRIM$(STR$(edState.selectedGlyph)) + " (0x" + RIGHT$("0" + HEX$(edState.selectedGlyph), 2) + ")   Pixel: (" + _TRIM$(STR$(edState.cursorX)) + ", " + _TRIM$(STR$(edState.cursorY)) + ")", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    TUI_Label 3, 38, 56, "Glyph : #" + _TOSTR$(edState.selectedGlyph) + " (0x" + RIGHT$("0" + HEX$(edState.selectedGlyph), 2) + ")   Pixel: (" + _TOSTR$(edState.cursorX) + ", " + _TOSTR$(edState.cursorY) + ")", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
 
     IF TUI_Button(3, 40, 15, "< Bac&k", _FALSE) THEN
         edState.selectedGlyph = (edState.selectedGlyph + 255) AND 255
@@ -527,7 +527,7 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
         DIM hovY AS LONG: hovY = edLocalY \ pixSize
         edState.cursorX = hovX
         edState.cursorY = hovY
-        TUI_SetLastControlHelp "Pixel (" + _TRIM$(STR$(hovX)) + ", " + _TRIM$(STR$(hovY)) + ") - LMB drag: draw ON, RMB drag: erase OFF, Arrows+Space: toggle."
+        TUI_SetLastControlHelp "Pixel (" + _TOSTR$(hovX) + ", " + _TOSTR$(hovY) + ") - LMB drag: draw ON, RMB drag: erase OFF, Arrows+Space: toggle."
 
         IF edPressedL THEN
             edState.isPaintingStroke = _TRUE
@@ -723,7 +723,7 @@ SUB EditorUI_DrawStatusBar (edState AS Editor_State)
     END IF
     DIM rightStr AS STRING
     IF edState.activeFont.isValid THEN
-        rightStr = "Undo:" + _TRIM$(STR$(_MAX(0, edState.undoPos - 1))) + "  Redo:" + _TRIM$(STR$(_MAX(0, edState.undoCount - edState.undoPos)))
+        rightStr = "Undo:" + _TOSTR$(_MAX(0, edState.undoPos - 1)) + "  Redo:" + _TOSTR$(_MAX(0, edState.undoCount - edState.undoPos))
     ELSE
         rightStr = "v" + EDITOR_APP_VERSION
     END IF
@@ -893,7 +893,7 @@ SUB __EditorUI_ModalOpenAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
         EditorUI_DrawGlyphSheet edState.previewFont, TUI_CellToPixelX(MX + 2), TUI_CellToPixelY(MY + 4), 56 * 8, 28 * 16, TUI_THEME_TEXT_BRIGHT_FG, &HFF0D1117~&, -1, -1, cw, ch, gx, gy
     ELSE
         IF edState.previewFont.isValid _ANDALSO (edState.previewFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE edState.previewFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE edState.previewFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE edState.previewFont.glyphH > EDITOR_GLYPH_H_MAX) THEN
-            TUI_Label MX + 4, MY + 12, 52, "Glyph size " + _TRIM$(STR$(edState.previewFont.glyphW)) + "x" + _TRIM$(STR$(edState.previewFont.glyphH)) + " outside editor range (3x4..32x64).", TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
+            TUI_Label MX + 4, MY + 12, 52, "Glyph size " + _TOSTR$(edState.previewFont.glyphW) + "x" + _TOSTR$(edState.previewFont.glyphH) + " outside editor range (3x4..32x64).", TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
         ELSE
             TUI_Label MX + 4, MY + 12, 48, "Invalid grid / dimensions: " + BitmapFont_GetErrorText(edState.previewFont.lastError), TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
         END IF
@@ -901,7 +901,7 @@ SUB __EditorUI_ModalOpenAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
 
     DIM RX AS LONG: RX = MX + 60
     IF edState.impLastOk THEN
-        TUI_Label RX, MY + 4, 45, "Detected: " + _TRIM$(STR$(edState.previewFont.meta.detectedCols)) + "x" + _TRIM$(STR$(edState.previewFont.meta.detectedRows)) + " -> " + _TRIM$(STR$(edState.previewFont.glyphW)) + "x" + _TRIM$(STR$(edState.previewFont.glyphH)) + " px", TUI_THEME_STATUS_OK_FG, TUI_THEME_SURFACE_BG
+        TUI_Label RX, MY + 4, 45, "Detected: " + _TOSTR$(edState.previewFont.meta.detectedCols) + "x" + _TOSTR$(edState.previewFont.meta.detectedRows) + " -> " + _TOSTR$(edState.previewFont.glyphW) + "x" + _TOSTR$(edState.previewFont.glyphH) + " px", TUI_THEME_STATUS_OK_FG, TUI_THEME_SURFACE_BG
         IF edState.previewFont.meta.wasPadded THEN
             TUI_Label RX, MY + 5, 45, "Note: <256 cells (padded with blanks)", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
         ELSEIF edState.previewFont.meta.wasTruncated THEN
@@ -975,7 +975,7 @@ SUB __EditorUI_ModalOpenAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
         edState.impOpts.threshold = INT(thr)
         edState.impNeedsRefresh = _TRUE
     END IF
-    TUI_Label RX + 42, MY + 26, 3, RIGHT$("   " + _TRIM$(STR$(edState.impOpts.threshold)), 3), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+    TUI_Label RX + 42, MY + 26, 3, RIGHT$("   " + _TOSTR$(edState.impOpts.threshold), 3), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
 
     IF TUI_Checkbox(RX, MY + 28, "In&vert foreground/background", edState.impOpts.invertPolarity, _FALSE) THEN
         edState.impOpts.invertPolarity = NOT edState.impOpts.invertPolarity
@@ -1023,23 +1023,23 @@ SUB __EditorUI_ModalOpenFont (edState AS Editor_State, outConfirmCode AS _BYTE)
         EditorUI_DrawGlyphSheet edState.previewFont, TUI_CellToPixelX(MX + 2), TUI_CellToPixelY(MY + 4), 54 * 8, 28 * 16, TUI_THEME_TEXT_BRIGHT_FG, &HFF0D1117~&, -1, -1, cw, ch, gx, gy
     ELSE
         IF edState.previewFont.isValid _ANDALSO (edState.previewFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE edState.previewFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE edState.previewFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE edState.previewFont.glyphH > EDITOR_GLYPH_H_MAX) THEN
-            TUI_Label MX + 4, MY + 12, 50, "Glyph size " + _TRIM$(STR$(edState.previewFont.glyphW)) + "x" + _TRIM$(STR$(edState.previewFont.glyphH)) + " outside editor range (3x4..32x64).", TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
+            TUI_Label MX + 4, MY + 12, 50, "Glyph size " + _TOSTR$(edState.previewFont.glyphW) + "x" + _TOSTR$(edState.previewFont.glyphH) + " outside editor range (3x4..32x64).", TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
         ELSE
             TUI_Label MX + 4, MY + 12, 48, "Failed: " + BitmapFont_GetErrorText(edState.previewFont.lastError), TUI_THEME_STATUS_ERR_FG, TUI_THEME_SURFACE_BG
         END IF
     END IF
 
     DIM RX AS LONG: RX = MX + 58
-    TUI_Label RX, MY + 4, 39, "Probed Range: " + _TRIM$(STR$(edState.lfMinSize)) + " .. " + _TRIM$(STR$(edState.lfMaxSize)) + " px", TUI_THEME_STATUS_OK_FG, TUI_THEME_SURFACE_BG
+    TUI_Label RX, MY + 4, 39, "Probed Range: " + _TOSTR$(edState.lfMinSize) + " .. " + _TOSTR$(edState.lfMaxSize) + " px", TUI_THEME_STATUS_OK_FG, TUI_THEME_SURFACE_BG
     IF edState.lfLastOk THEN
-        TUI_Label RX, MY + 5, 39, "Result Size : " + _TRIM$(STR$(edState.previewFont.glyphW)) + "x" + _TRIM$(STR$(edState.previewFont.glyphH)) + " px", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+        TUI_Label RX, MY + 5, 39, "Result Size : " + _TOSTR$(edState.previewFont.glyphW) + "x" + _TOSTR$(edState.previewFont.glyphH) + " px", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
     END IF
 
     DIM ctrlY AS LONG: ctrlY = MY + 8
     IF edState.lfMaxIndex > 0 THEN
         TUI_Label RX, ctrlY, 12, "Font Inde&x:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
         DIM newIdx AS LONG: newIdx = TUI_NumberSpinner(RX + 12, ctrlY, 11, edState.lfOpts.fontIndex, 0, edState.lfMaxIndex, 1)
-        TUI_SetLastControlHelp "Select face index inside this font collection (0.." + _TRIM$(STR$(edState.lfMaxIndex)) + ")."
+        TUI_SetLastControlHelp "Select face index inside this font collection (0.." + _TOSTR$(edState.lfMaxIndex) + ")."
         IF newIdx <> edState.lfOpts.fontIndex THEN
             edState.lfOpts.fontIndex = newIdx
             DIM AS LONG reMin, reMax
@@ -1059,13 +1059,13 @@ SUB __EditorUI_ModalOpenFont (edState AS Editor_State, outConfirmCode AS _BYTE)
         IF hMin > hMax THEN hMin = EDITOR_GLYPH_H_MIN: hMax = EDITOR_GLYPH_H_MAX
         TUI_Label RX, ctrlY, 12, "&Height    :", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
         DIM newH AS LONG: newH = TUI_NumberSpinner(RX + 12, ctrlY, 11, edState.lfOpts.requestedHeight, hMin, hMax, 1)
-        TUI_SetLastControlHelp "Requested pixel height passed to _LOADFONT (" + _TRIM$(STR$(hMin)) + ".." + _TRIM$(STR$(hMax)) + ")."
+        TUI_SetLastControlHelp "Requested pixel height passed to _LOADFONT (" + _TOSTR$(hMin) + ".." + _TOSTR$(hMax) + ")."
         IF newH <> edState.lfOpts.requestedHeight THEN
             edState.lfOpts.requestedHeight = newH
             edState.lfNeedsRefresh = _TRUE
         END IF
     ELSE
-        TUI_Label RX, ctrlY, 39, "Height     : " + _TRIM$(STR$(edState.lfOpts.requestedHeight)) + " px (fixed)", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+        TUI_Label RX, ctrlY, 39, "Height     : " + _TOSTR$(edState.lfOpts.requestedHeight) + " px (fixed)", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
     END IF
 
     TUI_Label RX, ctrlY + 3, 4, "&THR", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
@@ -1075,7 +1075,7 @@ SUB __EditorUI_ModalOpenFont (edState AS Editor_State, outConfirmCode AS _BYTE)
         edState.lfOpts.threshold = INT(thr)
         edState.lfNeedsRefresh = _TRUE
     END IF
-    TUI_Label RX + 36, ctrlY + 3, 3, RIGHT$("   " + _TRIM$(STR$(edState.lfOpts.threshold)), 3), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+    TUI_Label RX + 36, ctrlY + 3, 3, RIGHT$("   " + _TOSTR$(edState.lfOpts.threshold), 3), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
 
     IF TUI_Checkbox(RX, ctrlY + 6, "Clip to &ascender (_FONTHEIGHT)", edState.lfOpts.clipToAscender, _FALSE) THEN
         edState.lfOpts.clipToAscender = NOT edState.lfOpts.clipToAscender
@@ -1131,9 +1131,9 @@ SUB __EditorUI_ModalSavePSF1Conv (edState AS Editor_State, outConfirmCode AS _BY
     TUI_ModalBegin
 
     IF LEN(edState.psfPendingPath) > 0 THEN
-        TUI_Label MX + 2, MY + 2, 88, "Current font is " + _TRIM$(STR$(edState.activeFont.glyphW)) + "x" + _TRIM$(STR$(edState.activeFont.glyphH)) + ". PSF1 requires width = 8 and height = 1..255.", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
+        TUI_Label MX + 2, MY + 2, 88, "Current font is " + _TOSTR$(edState.activeFont.glyphW) + "x" + _TOSTR$(edState.activeFont.glyphH) + ". PSF1 requires width = 8 and height = 1..255.", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
     ELSE
-        TUI_Label MX + 2, MY + 2, 88, "Current font is " + _TRIM$(STR$(edState.activeFont.glyphW)) + "x" + _TRIM$(STR$(edState.activeFont.glyphH)) + ". Converts active font to 8 x 4..64 (Undo supported).", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+        TUI_Label MX + 2, MY + 2, 88, "Current font is " + _TOSTR$(edState.activeFont.glyphW) + "x" + _TOSTR$(edState.activeFont.glyphH) + ". Converts active font to 8 x 4..64 (Undo supported).", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
     END IF
 
     DIM AS LONG cw, ch, gx, gy
@@ -1173,7 +1173,7 @@ SUB __EditorUI_ModalSavePSF1Conv (edState AS Editor_State, outConfirmCode AS _BY
             edState.psfThreshold = INT(thr)
             edState.psfNeedsRefresh = _TRUE
         END IF
-        TUI_Label RX + 37, MY + 13, 3, RIGHT$("   " + _TRIM$(STR$(edState.psfThreshold)), 3), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+        TUI_Label RX + 37, MY + 13, 3, RIGHT$("   " + _TOSTR$(edState.psfThreshold), 3), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
     END IF
 
     IF TUI_Button(RX, MY + 24, 19, confirmLabel, _FALSE) THEN outConfirmCode = EDITOR_MODAL_SAVE_PSF1
@@ -1226,7 +1226,7 @@ SUB __EditorUI_ModalSaveAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
 
     DIM outW AS LONG: outW = edState.expCols * edState.activeFont.glyphW * edState.expScale
     DIM outH AS LONG: outH = (256 \ edState.expCols) * edState.activeFont.glyphH * edState.expScale
-    TUI_Label MX + 3, MY + 14, 62, "Output size: " + _TRIM$(STR$(outW)) + "x" + _TRIM$(STR$(outH)) + " px", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+    TUI_Label MX + 3, MY + 14, 62, "Output size: " + _TOSTR$(outW) + "x" + _TOSTR$(outH) + " px", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
 
     IF TUI_Button(MX + 16, MY + 17, 16, "&Save", _FALSE) THEN outConfirmCode = EDITOR_MODAL_SAVE_ATLAS
     TUI_SetLastControlHelp "Save the bitmap font atlas to the chosen file path."
@@ -1248,7 +1248,7 @@ SUB __EditorUI_ModalBrowser (edState AS Editor_State, browserFiles() AS STRING, 
     CONST MH& = 35&
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
-    TUI_Panel MX, MY, MW, MH, "Browse fonts/ (" + _TRIM$(STR$(edState.browserCount)) + " files)", _TRUE, _TRUE
+    TUI_Panel MX, MY, MW, MH, "Browse fonts/ (" + _TOSTR$(edState.browserCount) + " files)", _TRUE, _TRUE
     TUI_ModalBegin
 
     IF edState.browserCount > 0 THEN

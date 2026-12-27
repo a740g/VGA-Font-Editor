@@ -3165,7 +3165,7 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, w AS LONG, curVal AS LONG, min
                 __TUI.activeTextInputId = thisId
                 __TUI.spinnerEditId = thisId
                 __TUI.spinnerEditOrigVal = newVal
-                __TUI.spinnerEditText = _TRIM$(STR$(newVal))
+                __TUI.spinnerEditText = _TOSTR$(newVal)
                 __TUI.spinnerEditReplace = _TRUE
                 isEditing = _TRUE
             END IF
@@ -3270,7 +3270,7 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, w AS LONG, curVal AS LONG, min
                 isEditing = _TRUE
                 Input_ConsumeKeyboardKey
             ELSEIF spKey = INPUT_KEY_BACKSPACE THEN
-                DIM curStr AS STRING: curStr = _TRIM$(STR$(newVal))
+                DIM curStr AS STRING: curStr = _TOSTR$(newVal)
                 __TUI.activeTextInputId = thisId
                 __TUI.spinnerEditId = thisId
                 __TUI.spinnerEditOrigVal = newVal
@@ -3299,7 +3299,7 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, w AS LONG, curVal AS LONG, min
             IF LEN(dispVal) > fieldW + 1 THEN dispVal = RIGHT$(dispVal, fieldW + 1)
         END IF
     ELSE
-        DIM valText AS STRING: valText = _TRIM$(STR$(newVal))
+        DIM valText AS STRING: valText = _TOSTR$(newVal)
         IF LEN(valText) < fieldW THEN valText = RIGHT$(SPACE$(fieldW) + valText, fieldW)
         dispVal = valText + " "
     END IF

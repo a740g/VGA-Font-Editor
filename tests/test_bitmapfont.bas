@@ -667,8 +667,8 @@ SUB Test_BDFEncodeAndSave ()
     TEST_CHECK INSTR(buf, "FONT -VGAFontEditor-Test_Font_A1-") > 0, "sanitized XLFD name"
     TEST_CHECK INSTR(buf, "FONTBOUNDINGBOX 8 16 0 -4") > 0, "FONTBOUNDINGBOX 8 16"
     TEST_CHECK INSTR(buf, "CHARS 256") > 0, "CHARS 256"
-    TEST_CHECK INSTR(buf, "ENCODING " + _TRIM$(STR$(_MAPUNICODE(128)))) > 0, "CP437 slot 128 mapped to Unicode"
-    TEST_CHECK INSTR(buf, "ENCODING " + _TRIM$(STR$(_MAPUNICODE(219)))) > 0, "CP437 slot 219 mapped to Unicode"
+    TEST_CHECK INSTR(buf, "ENCODING " + _TOSTR$(_MAPUNICODE(128))) > 0, "CP437 slot 128 mapped to Unicode"
+    TEST_CHECK INSTR(buf, "ENCODING " + _TOSTR$(_MAPUNICODE(219))) > 0, "CP437 slot 219 mapped to Unicode"
     TEST_CHECK INSTR(buf, "ENDFONT") > 0, "ENDFONT trailer"
 
     TEST_REQUIRE BitmapFont_SaveBDF(fontA, tmpBDF, "", _FALSE), "save new BDF"

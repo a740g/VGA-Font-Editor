@@ -266,31 +266,31 @@ FUNCTION BitmapFont_EncodeBDF (fontData AS BitmapFont, fontName AS STRING, outBu
 
     DIM s AS STRING
     s = "STARTFONT 2.1" + lf
-    s = s + "FONT -VGAFontEditor-" + family + "-Medium-R-Normal--" + _TRIM$(STR$(gh)) + "-" + _TRIM$(STR$(ptSize)) + "-72-72-C-" + _TRIM$(STR$(avgW)) + "-ISO10646-1" + lf
-    s = s + "SIZE " + _TRIM$(STR$(gh)) + " 72 72" + lf
-    s = s + "FONTBOUNDINGBOX " + _TRIM$(STR$(gw)) + " " + _TRIM$(STR$(gh)) + " 0 " + _TRIM$(STR$(-descent)) + lf
+    s = s + "FONT -VGAFontEditor-" + family + "-Medium-R-Normal--" + _TOSTR$(gh) + "-" + _TOSTR$(ptSize) + "-72-72-C-" + _TOSTR$(avgW) + "-ISO10646-1" + lf
+    s = s + "SIZE " + _TOSTR$(gh) + " 72 72" + lf
+    s = s + "FONTBOUNDINGBOX " + _TOSTR$(gw) + " " + _TOSTR$(gh) + " 0 " + _TOSTR$(-descent) + lf
     s = s + "STARTPROPERTIES 14" + lf
     s = s + "FAMILY_NAME " + _CHR_QUOTE + family + _CHR_QUOTE + lf
     s = s + "WEIGHT_NAME " + _CHR_QUOTE + "Medium" + _CHR_QUOTE + lf
     s = s + "SLANT " + _CHR_QUOTE + "R" + _CHR_QUOTE + lf
     s = s + "SETWIDTH_NAME " + _CHR_QUOTE + "Normal" + _CHR_QUOTE + lf
-    s = s + "PIXEL_SIZE " + _TRIM$(STR$(gh)) + lf
-    s = s + "POINT_SIZE " + _TRIM$(STR$(ptSize)) + lf
+    s = s + "PIXEL_SIZE " + _TOSTR$(gh) + lf
+    s = s + "POINT_SIZE " + _TOSTR$(ptSize) + lf
     s = s + "RESOLUTION_X 72" + lf
     s = s + "RESOLUTION_Y 72" + lf
     s = s + "SPACING " + _CHR_QUOTE + "C" + _CHR_QUOTE + lf
-    s = s + "AVERAGE_WIDTH " + _TRIM$(STR$(avgW)) + lf
+    s = s + "AVERAGE_WIDTH " + _TOSTR$(avgW) + lf
     s = s + "CHARSET_REGISTRY " + _CHR_QUOTE + "ISO10646" + _CHR_QUOTE + lf
     s = s + "CHARSET_ENCODING " + _CHR_QUOTE + "1" + _CHR_QUOTE + lf
-    s = s + "FONT_ASCENT " + _TRIM$(STR$(ascent)) + lf
-    s = s + "FONT_DESCENT " + _TRIM$(STR$(descent)) + lf
+    s = s + "FONT_ASCENT " + _TOSTR$(ascent) + lf
+    s = s + "FONT_DESCENT " + _TOSTR$(descent) + lf
     s = s + "ENDPROPERTIES" + lf
-    s = s + "CHARS " + _TRIM$(STR$(BITMAPFONT_GLYPH_COUNT)) + lf
+    s = s + "CHARS " + _TOSTR$(BITMAPFONT_GLYPH_COUNT) + lf
 
-    DIM gwStr AS STRING: gwStr = _TRIM$(STR$(gw))
-    DIM ghStr AS STRING: ghStr = _TRIM$(STR$(gh))
-    DIM bbStr AS STRING: bbStr = gwStr + " " + ghStr + " 0 " + _TRIM$(STR$(-descent))
-    DIM swStr AS STRING: swStr = "SWIDTH " + _TRIM$(STR$(swidthX)) + " 0" + lf
+    DIM gwStr AS STRING: gwStr = _TOSTR$(gw)
+    DIM ghStr AS STRING: ghStr = _TOSTR$(gh)
+    DIM bbStr AS STRING: bbStr = gwStr + " " + ghStr + " 0 " + _TOSTR$(-descent)
+    DIM swStr AS STRING: swStr = "SWIDTH " + _TOSTR$(swidthX) + " 0" + lf
     DIM dwStr AS STRING: dwStr = "DWIDTH " + gwStr + " 0" + lf
 
     DIM AS LONG g, y, bIdx, baseOff, rowOff, encVal
@@ -301,7 +301,7 @@ FUNCTION BitmapFont_EncodeBDF (fontData AS BitmapFont, fontName AS STRING, outBu
         IF encVal < 0 THEN encVal = g
 
         gStr = "STARTCHAR char" + __BitmapFont_ByteHex(g) + lf
-        gStr = gStr + "ENCODING " + _TRIM$(STR$(encVal)) + lf
+        gStr = gStr + "ENCODING " + _TOSTR$(encVal) + lf
         gStr = gStr + swStr + dwStr
         gStr = gStr + "BBX " + bbStr + lf
         gStr = gStr + "BITMAP" + lf

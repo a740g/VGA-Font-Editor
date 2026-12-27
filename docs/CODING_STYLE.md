@@ -8,6 +8,7 @@ These conventions apply throughout a QB64-PE project, including the main program
 - Start the main `.bas` file (after any version-check metacommands) with `_DEFINE A-Z AS LONG`, followed by `OPTION _EXPLICIT`, `OPTION BASE 1` and `'$STATIC` before declaring arrays or types. `_DEFINE A-Z AS LONG` makes untyped declarations—especially `CONST` definitions without a trailing type suffix—default to `LONG` instead of `SINGLE`. Declare every variable explicitly and keep program-wide options in the main program. [_DEFINE](https://qb64phoenix.com/qb64wiki/index.php/DEFINE).
 - Use `AS <type>` for variables, parameters, type members and function return types. Group declarations with the same explicit type where this improves readability. Use unsuffixed application variable and procedure names. Reserve type suffixes in declarations for numeric `CONST` values.
 - Use `_BYTE` for Boolean state and `_TRUE` and `_FALSE` for Boolean values.
+- Use `_TOSTR$(value)` instead of `_TRIM$(STR$(value))` or `LTRIM$(STR$(value))` when converting numbers to strings without a leading space. [_TOSTR$](https://qb64phoenix.com/qb64wiki/index.php/TOSTR%24).
 
 ### Arrays
 

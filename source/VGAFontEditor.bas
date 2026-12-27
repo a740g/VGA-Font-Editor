@@ -17,8 +17,8 @@ $VERSIONINFO:OriginalFilename='VGAFontEditor.exe'
 $VERSIONINFO:ProductName='VGA Font Editor'
 $VERSIONINFO:Web='https://github.com/a740g'
 $VERSIONINFO:Comments='https://github.com/a740g'
-$VERSIONINFO:FILEVERSION#=5,9,3,0
-$VERSIONINFO:PRODUCTVERSION#=5,9,3,0
+$VERSIONINFO:FILEVERSION#=5,9,4,0
+$VERSIONINFO:PRODUCTVERSION#=5,9,4,0
 $EXEICON:'./VGAFontEditor.ico'
 
 $RESIZE:SMOOTH
@@ -333,7 +333,7 @@ SUB App_OpenPathInteractive (filePath AS STRING)
             DIM psfFont AS BitmapFont
             IF BitmapFont_Load(psfFont, filePath, 0) THEN
                 IF psfFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE psfFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE psfFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE psfFont.glyphH > EDITOR_GLYPH_H_MAX THEN
-                    DIM psfBad AS STRING: psfBad = _TRIM$(STR$(psfFont.glyphW)) + "x" + _TRIM$(STR$(psfFont.glyphH))
+                    DIM psfBad AS STRING: psfBad = _TOSTR$(psfFont.glyphW) + "x" + _TOSTR$(psfFont.glyphH)
                     App_State.statusText = "Unsupported glyph size " + psfBad + " (editor supports 3x4..32x64)"
                     _MESSAGEBOX EDITOR_APP_NAME, "Cannot open " + Pathname_GetFileName(filePath) + _CHR_CR + "Glyph size " + psfBad + " is outside the editor range (3x4..32x64).", "error"
                     BitmapFont_Free psfFont
@@ -380,7 +380,7 @@ SUB App_OpenPathInteractive (filePath AS STRING)
                     DIM singleFont AS BitmapFont
                     IF BitmapFont_ImportLoadFont(singleFont, filePath, singleOpts) THEN
                         IF singleFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE singleFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE singleFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE singleFont.glyphH > EDITOR_GLYPH_H_MAX THEN
-                            DIM sBad AS STRING: sBad = _TRIM$(STR$(singleFont.glyphW)) + "x" + _TRIM$(STR$(singleFont.glyphH))
+                            DIM sBad AS STRING: sBad = _TOSTR$(singleFont.glyphW) + "x" + _TOSTR$(singleFont.glyphH)
                             App_State.statusText = "Unsupported glyph size " + sBad + " (editor supports 3x4..32x64)"
                             _MESSAGEBOX EDITOR_APP_NAME, "Cannot open " + Pathname_GetFileName(filePath) + _CHR_CR + "Glyph size " + sBad + " is outside the editor range (3x4..32x64).", "error"
                             BitmapFont_Free singleFont
@@ -417,7 +417,7 @@ SUB App_OpenPathInteractive (filePath AS STRING)
     DIM loadedFont AS BitmapFont
     IF BitmapFont_LoadRaw(loadedFont, filePath) THEN
         IF loadedFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE loadedFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE loadedFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE loadedFont.glyphH > EDITOR_GLYPH_H_MAX THEN
-            DIM badDims AS STRING: badDims = _TRIM$(STR$(loadedFont.glyphW)) + "x" + _TRIM$(STR$(loadedFont.glyphH))
+            DIM badDims AS STRING: badDims = _TOSTR$(loadedFont.glyphW) + "x" + _TOSTR$(loadedFont.glyphH)
             App_State.statusText = "Unsupported glyph size " + badDims + " (editor supports 3x4..32x64)"
             _MESSAGEBOX EDITOR_APP_NAME, "Cannot open " + Pathname_GetFileName(filePath) + _CHR_CR + "Glyph size " + badDims + " is outside the editor range (3x4..32x64).", "error"
             BitmapFont_Free loadedFont
@@ -485,7 +485,7 @@ SUB App_BeginOpenFont (filePath AS STRING, minS AS LONG, maxS AS LONG, maxIdx AS
     SHARED App_State AS Editor_State
 
     IF NOT isScalable _ANDALSO (minS > EDITOR_GLYPH_H_MAX _ORELSE maxS < EDITOR_GLYPH_H_MIN) THEN
-        _MESSAGEBOX EDITOR_APP_NAME, "Font size range " + _TRIM$(STR$(minS)) + ".." + _TRIM$(STR$(maxS)) + " px is outside the editor range (height 4..64).", "error"
+        _MESSAGEBOX EDITOR_APP_NAME, "Font size range " + _TOSTR$(minS) + ".." + _TOSTR$(maxS) + " px is outside the editor range (height 4..64).", "error"
         EXIT SUB
     END IF
 
@@ -713,7 +713,7 @@ SUB App_HandleModalConfirm (confirmCode AS _BYTE)
                 App_State.isDirty = _TRUE
                 App_State.cursorX = 0
                 App_State.cursorY = 0
-                App_State.statusText = "Created " + _TRIM$(STR$(App_State.newW)) + "x" + _TRIM$(STR$(App_State.newH)) + " font"
+                App_State.statusText = "Created " + _TOSTR$(App_State.newW) + "x" + _TOSTR$(App_State.newH) + " font"
                 App_ResetUndo
                 App_UpdateWindowTitle
             END IF
@@ -770,7 +770,7 @@ SUB App_HandleModalConfirm (confirmCode AS _BYTE)
                 App_State.cursorY = _CLAMP(App_State.cursorY, 0, App_State.activeFont.glyphH - 1)
                 App_PushUndoSnapshot
                 App_UpdateWindowTitle
-                App_State.statusText = "Converted active font to " + _TRIM$(STR$(App_State.activeFont.glyphW)) + "x" + _TRIM$(STR$(App_State.activeFont.glyphH))
+                App_State.statusText = "Converted active font to " + _TOSTR$(App_State.activeFont.glyphW) + "x" + _TOSTR$(App_State.activeFont.glyphH)
             END IF
             App_State.modalId = EDITOR_MODAL_NONE
 
@@ -974,7 +974,7 @@ SUB App_ExecuteAction (actionCode AS LONG, shouldQuit AS _BYTE)
                 App_State.glyphClipboard = BitmapFont_GetGlyphBitmap(App_State.activeFont, App_State.selectedGlyph)
                 App_State.glyphClipboardW = App_State.activeFont.glyphW
                 App_State.glyphClipboardH = App_State.activeFont.glyphH
-                App_State.statusText = "Copied glyph #" + _TRIM$(STR$(App_State.selectedGlyph))
+                App_State.statusText = "Copied glyph #" + _TOSTR$(App_State.selectedGlyph)
             END IF
 
         CASE EDITOR_ACT_CUT
