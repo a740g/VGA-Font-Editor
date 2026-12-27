@@ -384,6 +384,7 @@ FUNCTION TUI_ListView (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS ST
 
     DIM maxScroll AS LONG: maxScroll = _MAX(1, totalItems - h + 1)
     scrollOffset = _CLAMP(scrollOffset, 1, maxScroll)
+    DIM origScroll AS LONG: origScroll = scrollOffset
     IF totalItems > 0 THEN
         selectedIdx = _CLAMP(selectedIdx, 1, totalItems)
     END IF
@@ -539,7 +540,7 @@ FUNCTION TUI_ListView (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS ST
             IF isRowHovered _ANDALSO (__TUI.activeId = 0 _ORELSE (__TUI.activeId = thisId _ANDALSO __TUI.activePart <> __TUI_PART_THUMB_V)) _ANDALSO TUI_IsMouseClickedInBounds(rowBounds) THEN
                 selectedIdx = itemIdx
                 isSelected = _TRUE
-                IF __TUI.mouseDoubleClickedL THEN itemActivated = itemIdx
+                IF TUI_IsMouseDoubleClickedInBounds(rowBounds) THEN itemActivated = itemIdx
                 __TUI.activeId = 0
                 __TUI.activePart = __TUI_PART_NONE
                 TUI_ConsumeClick
@@ -593,6 +594,12 @@ FUNCTION TUI_ListView (x AS LONG, y AS LONG, w AS LONG, h AS LONG, items() AS ST
         ELSEIF selectedIdx >= scrollOffset + h THEN
             selectedIdx = _MIN(totalItems, scrollOffset + h - 1)
         END IF
+    END IF
+
+    ' Scrolling shifts which item occupies a screen row, so discard any pending click pairing
+    IF scrollOffset <> origScroll THEN
+        __TUI.mouseDoubleClickedL = _FALSE
+        Input_ConsumeMouseButtonDoubleClick INPUT_MOUSE_BUTTON_LEFT
     END IF
 
     ' Optional paired horizontal scrollbar on row y + h with corner junction
@@ -1120,6 +1127,11 @@ SUB TUI_Begin ()
     Vector2f_Set TUI_PixelToCellX(downPos.x), TUI_PixelToCellY(downPos.y), __TUI.mouseDownCell
     Vector2f_Set TUI_PixelToCellX(upPos.x), TUI_PixelToCellY(upPos.y), __TUI.mouseUpCell
 
+    DIM prevClickBounds AS Bounds2f
+    Input_GetMouseButtonPrevClickBounds INPUT_MOUSE_BUTTON_LEFT, prevClickBounds
+    Vector2f_Set TUI_PixelToCellX(prevClickBounds.lt.x), TUI_PixelToCellY(prevClickBounds.lt.y), __TUI.mousePrevClickLT
+    Vector2f_Set TUI_PixelToCellX(prevClickBounds.rb.x), TUI_PixelToCellY(prevClickBounds.rb.y), __TUI.mousePrevClickRB
+
     ' Only mouse clicks clear keyboard focus; moving or hovering over empty space must not steal focus
     IF __TUI.mousePressedL _ORELSE __TUI.mousePressedR THEN
         __TUI.hasNavFocus = _FALSE
@@ -1393,6 +1405,34 @@ END FUNCTION
 ''' @return _TRUE if left mouse was pressed and released inside bounds and no active widget captured the mouse.
 FUNCTION TUI_IsMouseClickedInBounds (bounds AS Bounds2f) AS _BYTE
     TUI_IsMouseClickedInBounds = TUI_IsMouseClickedInRect(bounds.lt.x, bounds.lt.y, bounds.rb.x, bounds.rb.y)
+END FUNCTION
+
+''' @brief Tests if the left mouse button was double-clicked inside a cell-coordinate rectangle (both clicks pressed and released inside rect).
+''' @param x1 Left character column.
+''' @param y1 Top character row.
+''' @param x2 Right character column.
+''' @param y2 Bottom character row.
+''' @return _TRUE if both left mouse clicks occurred entirely inside the cell rectangle.
+FUNCTION TUI_IsMouseDoubleClickedInRect (x1 AS SINGLE, y1 AS SINGLE, x2 AS SINGLE, y2 AS SINGLE) AS _BYTE
+    SHARED __TUI AS __TUI_Context
+    IF NOT __TUI.mouseDoubleClickedL THEN EXIT FUNCTION
+    IF NOT TUI_IsMouseClickedInRect(x1, y1, x2, y2) THEN EXIT FUNCTION
+
+    DIM minX AS SINGLE: minX = _MIN(x1, x2)
+    DIM maxX AS SINGLE: maxX = _MAX(x1, x2)
+    DIM minY AS SINGLE: minY = _MIN(y1, y2)
+    DIM maxY AS SINGLE: maxY = _MAX(y1, y2)
+
+    DIM prevLtOk AS _BYTE: prevLtOk = (__TUI.mousePrevClickLT.x >= minX _ANDALSO __TUI.mousePrevClickLT.x <= maxX _ANDALSO __TUI.mousePrevClickLT.y >= minY _ANDALSO __TUI.mousePrevClickLT.y <= maxY)
+    DIM prevRbOk AS _BYTE: prevRbOk = (__TUI.mousePrevClickRB.x >= minX _ANDALSO __TUI.mousePrevClickRB.x <= maxX _ANDALSO __TUI.mousePrevClickRB.y >= minY _ANDALSO __TUI.mousePrevClickRB.y <= maxY)
+    TUI_IsMouseDoubleClickedInRect = prevLtOk _ANDALSO prevRbOk
+END FUNCTION
+
+''' @brief Tests if the left mouse button was double-clicked inside a Bounds2f cell region (both clicks pressed and released inside bounds).
+''' @param bounds Bounding box in character cell coordinates.
+''' @return _TRUE if both left mouse clicks occurred entirely inside bounds.
+FUNCTION TUI_IsMouseDoubleClickedInBounds (bounds AS Bounds2f) AS _BYTE
+    TUI_IsMouseDoubleClickedInBounds = TUI_IsMouseDoubleClickedInRect(bounds.lt.x, bounds.lt.y, bounds.rb.x, bounds.rb.y)
 END FUNCTION
 
 ''' @brief Internal helper to render a 3-line tall 3D button box with VB-DOS directional lighting without drop shadows.

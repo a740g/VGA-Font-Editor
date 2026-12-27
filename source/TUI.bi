@@ -122,6 +122,8 @@ TYPE __TUI_Context
     mousePos AS Vector2f ' Current mouse position (1-based character column/row)
     mouseDownCell AS Vector2f ' Left-button press position in 1-based cell coords
     mouseUpCell AS Vector2f ' Left-button release position in 1-based cell coords
+    mousePrevClickLT AS Vector2f ' Previous left-click top-left bound in 1-based cell coords
+    mousePrevClickRB AS Vector2f ' Previous left-click bottom-right bound in 1-based cell coords
     mousePressedL AS _BYTE ' Left mouse button pressed down this frame
     mouseClickedL AS _BYTE ' Left mouse button released (clicked) this frame
     mouseDoubleClickedL AS _BYTE ' Left mouse button double-clicked this frame
@@ -347,6 +349,19 @@ DECLARE FUNCTION TUI_IsMouseClickedInRect (x1 AS SINGLE, y1 AS SINGLE, x2 AS SIN
 ''' @param bounds Bounding box in character cell coordinates.
 ''' @return _TRUE if left mouse press and release both occurred inside bounds.
 DECLARE FUNCTION TUI_IsMouseClickedInBounds (bounds AS Bounds2f) AS _BYTE
+
+''' @brief Tests if the left mouse button was double-clicked inside a cell-coordinate rectangle (both clicks pressed and released inside rect).
+''' @param x1 Left character column.
+''' @param y1 Top character row.
+''' @param x2 Right character column.
+''' @param y2 Bottom character row.
+''' @return _TRUE if both left mouse clicks occurred entirely inside the cell rectangle.
+DECLARE FUNCTION TUI_IsMouseDoubleClickedInRect (x1 AS SINGLE, y1 AS SINGLE, x2 AS SINGLE, y2 AS SINGLE) AS _BYTE
+
+''' @brief Tests if the left mouse button was double-clicked inside a Bounds2f cell region (both clicks pressed and released inside bounds).
+''' @param bounds Bounding box in character cell coordinates.
+''' @return _TRUE if both left mouse clicks occurred entirely inside bounds.
+DECLARE FUNCTION TUI_IsMouseDoubleClickedInBounds (bounds AS Bounds2f) AS _BYTE
 
 ''' @brief Renders a fixed-width single-line text label padded with spaces.
 ''' @param x Character column.

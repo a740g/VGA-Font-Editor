@@ -356,6 +356,11 @@ DECLARE SUB Input_GetMouseButtonUpPosition (button AS LONG, position AS Vector2f
 ''' @param bounds Output bounding box of the click gesture.
 DECLARE SUB Input_GetMouseButtonClickBounds (button AS LONG, bounds AS Bounds2f)
 
+''' @brief Gets the bounding box enclosing the previous click's down and release positions (first click of a double-click pair).
+''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
+''' @param bounds Output bounding box of the previous click gesture.
+DECLARE SUB Input_GetMouseButtonPrevClickBounds (button AS LONG, bounds AS Bounds2f)
+
 ''' @brief Tests if the mouse cursor is inside a rectangular region.
 ''' @param x1 First corner X coordinate.
 ''' @param y1 First corner Y coordinate.
@@ -383,6 +388,21 @@ DECLARE FUNCTION Input_IsMouseClickInRect (button AS LONG, x1 AS SINGLE, y1 AS S
 ''' @param bounds Bounding rectangle to test.
 ''' @return _TRUE if clicked inside bounds, _FALSE otherwise.
 DECLARE FUNCTION Input_IsMouseClickInBounds (button AS LONG, bounds AS Bounds2f) AS _BYTE
+
+''' @brief Tests if a mouse button was double-clicked inside a rectangular region (both clicks pressed and released inside rect).
+''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
+''' @param x1 First corner X coordinate.
+''' @param y1 First corner Y coordinate.
+''' @param x2 Opposite corner X coordinate.
+''' @param y2 Opposite corner Y coordinate.
+''' @return _TRUE if both clicks pressed and released inside the rectangle, _FALSE otherwise.
+DECLARE FUNCTION Input_IsMouseDoubleClickInRect (button AS LONG, x1 AS SINGLE, y1 AS SINGLE, x2 AS SINGLE, y2 AS SINGLE) AS _BYTE
+
+''' @brief Tests if a mouse button was double-clicked inside a Bounds2f region (both clicks pressed and released inside bounds).
+''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
+''' @param bounds Bounding rectangle to test.
+''' @return _TRUE if both clicks pressed and released inside bounds, _FALSE otherwise.
+DECLARE FUNCTION Input_IsMouseDoubleClickInBounds (button AS LONG, bounds AS Bounds2f) AS _BYTE
 
 ''' @brief Tests if a mouse button was pressed inside a rectangular region.
 ''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).

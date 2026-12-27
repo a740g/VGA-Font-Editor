@@ -21,6 +21,7 @@ TYPE __Input_MouseButtonState
     lastClickPos AS Vector2f
     lastClickTimeMs AS _INTEGER64
     clickedBounds AS Bounds2f
+    prevClickedBounds AS Bounds2f
 END TYPE
 
 TYPE __Input_MouseEvent
@@ -211,6 +212,7 @@ SUB Input_Update ()
                 ELSE
                     __Input.mse.button(i).lastClickTimeMs = clickMs
                     __Input.mse.button(i).lastClickPos = __Input.mse.position
+                    __Input.mse.button(i).prevClickedBounds = __Input.mse.button(i).clickedBounds
                 END IF
             END IF
 
@@ -642,6 +644,7 @@ SUB Input_ConsumeMouseButtonDoubleClick (button AS LONG)
     IF button >= INPUT_MOUSE_BUTTON_FIRST _ANDALSO button <= INPUT_MOUSE_BUTTON_LAST THEN
         __Input.mse.button(button).wasDoubleClicked = _FALSE
         __Input.mse.button(button).lastClickTimeMs = 0
+        Bounds2f_Set 0!, 0!, 0!, 0!, __Input.mse.button(button).prevClickedBounds
     END IF
 END SUB
 
@@ -681,6 +684,16 @@ SUB Input_GetMouseButtonClickBounds (button AS LONG, bounds AS Bounds2f)
     SHARED __Input AS __Input
     IF button >= INPUT_MOUSE_BUTTON_FIRST _ANDALSO button <= INPUT_MOUSE_BUTTON_LAST THEN
         bounds = __Input.mse.button(button).clickedBounds
+    END IF
+END SUB
+
+''' @brief Gets the bounding box enclosing the previous click's down and release positions (first click of a double-click pair).
+''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
+''' @param bounds Output bounding box of the previous click gesture.
+SUB Input_GetMouseButtonPrevClickBounds (button AS LONG, bounds AS Bounds2f)
+    SHARED __Input AS __Input
+    IF button >= INPUT_MOUSE_BUTTON_FIRST _ANDALSO button <= INPUT_MOUSE_BUTTON_LAST THEN
+        bounds = __Input.mse.button(button).prevClickedBounds
     END IF
 END SUB
 
@@ -737,6 +750,41 @@ END FUNCTION
 ''' @return _TRUE if clicked inside bounds, _FALSE otherwise.
 FUNCTION Input_IsMouseClickInBounds (button AS LONG, bounds AS Bounds2f) AS _BYTE
     Input_IsMouseClickInBounds = Input_IsMouseClickInRect(button, bounds.lt.x, bounds.lt.y, bounds.rb.x, bounds.rb.y)
+END FUNCTION
+
+''' @brief Tests if a mouse button was double-clicked inside a rectangular region (both clicks pressed and released inside rect).
+''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
+''' @param x1 First corner X coordinate.
+''' @param y1 First corner Y coordinate.
+''' @param x2 Opposite corner X coordinate.
+''' @param y2 Opposite corner Y coordinate.
+''' @return _TRUE if both clicks pressed and released inside the rectangle, _FALSE otherwise.
+FUNCTION Input_IsMouseDoubleClickInRect (button AS LONG, x1 AS SINGLE, y1 AS SINGLE, x2 AS SINGLE, y2 AS SINGLE) AS _BYTE
+    SHARED __Input AS __Input
+    IF button < INPUT_MOUSE_BUTTON_FIRST _ORELSE button > INPUT_MOUSE_BUTTON_LAST THEN EXIT FUNCTION
+    IF __Input.mse.button(button).wasDoubleClicked THEN
+        DIM minX AS SINGLE: minX = _MIN(x1, x2)
+        DIM maxX AS SINGLE: maxX = _MAX(x1, x2)
+        DIM minY AS SINGLE: minY = _MIN(y1, y2)
+        DIM maxY AS SINGLE: maxY = _MAX(y1, y2)
+        DIM p1 AS Vector2f: p1 = __Input.mse.button(button).prevClickedBounds.lt
+        DIM p2 AS Vector2f: p2 = __Input.mse.button(button).prevClickedBounds.rb
+        DIM dPos AS Vector2f: dPos = __Input.mse.button(button).downPosition
+        DIM uPos AS Vector2f: uPos = __Input.mse.button(button).upPosition
+        DIM prevOk AS _BYTE
+        prevOk = (p1.x >= minX _ANDALSO p1.x <= maxX _ANDALSO p1.y >= minY _ANDALSO p1.y <= maxY) _ANDALSO (p2.x >= minX _ANDALSO p2.x <= maxX _ANDALSO p2.y >= minY _ANDALSO p2.y <= maxY)
+        DIM curOk AS _BYTE
+        curOk = (dPos.x >= minX _ANDALSO dPos.x <= maxX _ANDALSO dPos.y >= minY _ANDALSO dPos.y <= maxY) _ANDALSO (uPos.x >= minX _ANDALSO uPos.x <= maxX _ANDALSO uPos.y >= minY _ANDALSO uPos.y <= maxY)
+        Input_IsMouseDoubleClickInRect = prevOk _ANDALSO curOk
+    END IF
+END FUNCTION
+
+''' @brief Tests if a mouse button was double-clicked inside a Bounds2f region (both clicks pressed and released inside bounds).
+''' @param button Mouse button index (MOUSE_BUTTON_FIRST..MOUSE_BUTTON_LAST).
+''' @param bounds Bounding rectangle to test.
+''' @return _TRUE if both clicks pressed and released inside bounds, _FALSE otherwise.
+FUNCTION Input_IsMouseDoubleClickInBounds (button AS LONG, bounds AS Bounds2f) AS _BYTE
+    Input_IsMouseDoubleClickInBounds = Input_IsMouseDoubleClickInRect(button, bounds.lt.x, bounds.lt.y, bounds.rb.x, bounds.rb.y)
 END FUNCTION
 
 ''' @brief Tests if a mouse button was pressed inside a rectangular region.
