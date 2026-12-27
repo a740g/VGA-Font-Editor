@@ -218,7 +218,7 @@ FUNCTION EditorUI_DrawMenuBar (edState AS Editor_State) AS LONG
             dispName = "UNTITLED"
         END IF
         IF edState.isDirty THEN dispName = dispName + "*"
-        rightInfo = dispName + "  " + _TRIM$(STR$(edState.activeFont.glyphW)) + "x" + _TRIM$(STR$(edState.activeFont.glyphH)) + "  256"
+        rightInfo = dispName + "  " + _TRIM$(STR$(edState.activeFont.glyphW)) + "x" + _TRIM$(STR$(edState.activeFont.glyphH))
     ELSE
         rightInfo = "No font loaded"
     END IF
@@ -388,7 +388,7 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
     LINE (0, 16)-(EDITOR_SCREEN_W - 1, EDITOR_SCREEN_H - 17), TUI_THEME_SURFACE_BG, BF
 
     ' Outer 3-column panels
-    TUI_Panel 1, 2, 60, 31, "Glyphs (16x16 = 256)", _FALSE, _TRUE
+    TUI_Panel 1, 2, 60, 31, "Glyphs", _FALSE, _TRUE
     TUI_Panel 1, 33, 60, 12, "Font Info", _FALSE, _TRUE
 
     DIM gChar AS STRING
@@ -442,7 +442,7 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
 
     TUI_Label 3, 34, 56, "File  : " + fileLabel, TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
     TUI_Label 3, 35, 56, "Source: " + srcName + "  (" + _TRIM$(STR$(edState.activeFont.meta.originalWidth)) + "x" + _TRIM$(STR$(edState.activeFont.meta.originalHeight)) + ")", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
-    TUI_Label 3, 36, 56, "Size  : " + _TRIM$(STR$(edState.activeFont.glyphW)) + "x" + _TRIM$(STR$(edState.activeFont.glyphH)) + " px   Glyphs: 256   RowBytes: " + _TRIM$(STR$(edState.activeFont.rowBytes)), TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    TUI_Label 3, 36, 56, "Size  : " + _TRIM$(STR$(edState.activeFont.glyphW)) + "x" + _TRIM$(STR$(edState.activeFont.glyphH)) + " px", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
 
     IF edState.activeFont.glyphW = BITMAPFONT_PSF1_WIDTH _ANDALSO edState.activeFont.glyphH >= BITMAPFONT_PSF1_HEIGHT_MIN _ANDALSO edState.activeFont.glyphH <= BITMAPFONT_PSF1_HEIGHT_MAX THEN
         TUI_Label 3, 37, 56, "PSF1  : Compatible (8 x 1..255, mode 0)", TUI_THEME_STATUS_OK_FG, TUI_THEME_SURFACE_BG
