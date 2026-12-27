@@ -17,8 +17,8 @@ $VERSIONINFO:OriginalFilename='VGAFontEditor.exe'
 $VERSIONINFO:ProductName='VGA Font Editor'
 $VERSIONINFO:Web='https://github.com/a740g'
 $VERSIONINFO:Comments='https://github.com/a740g'
-$VERSIONINFO:FILEVERSION#=5,12,0,0
-$VERSIONINFO:PRODUCTVERSION#=5,12,0,0
+$VERSIONINFO:FILEVERSION#=5,12,1,0
+$VERSIONINFO:PRODUCTVERSION#=5,12,1,0
 $EXEICON:'./VGAFontEditor.ico'
 
 $RESIZE:SMOOTH
@@ -62,7 +62,7 @@ App_InitState
 App_HandleCommandLine
 App_UpdateWindowTitle
 
-DIM AS _BYTE shouldQuit, strokeStart, frameModified, strokeModified, prevPainting, modalConfirm, pendingConfirm
+DIM AS _BYTE shouldQuit, strokeStart, frameModified, strokeModified, prevPainting, modalConfirm
 DIM AS LONG actionCode, pendingAction, pendingDelay
 
 DO
@@ -77,7 +77,7 @@ DO
     IF TUI_HasDroppedFiles THEN
         DIM droppedPath AS STRING: droppedPath = TUI_GetDroppedFile(1)
         IF LEN(droppedPath) > 0 _ANDALSO _FILEEXISTS(droppedPath) THEN
-            App_OpenPathInteractive droppedPath
+            App_OpenPathInteractive droppedPath, _FALSE
         END IF
     END IF
 
@@ -118,17 +118,12 @@ DO
 
     TUI_End
 
-    ' Defer blocking OS dialogs until a settled frame (closed menu, raised button) is displayed
+    ' Apply confirmed modal action (discard prompts already ran before opening these flows)
     IF modalConfirm <> EDITOR_MODAL_NONE THEN
-        IF modalConfirm = EDITOR_MODAL_NEW _ORELSE modalConfirm = EDITOR_MODAL_OPEN_ATLAS _ORELSE modalConfirm = EDITOR_MODAL_OPEN_FONT THEN
-            pendingConfirm = modalConfirm
-            pendingDelay = 1
-        ELSE
-            App_HandleModalConfirm modalConfirm
-        END IF
+        App_HandleModalConfirm modalConfirm
     END IF
 
-    IF actionCode = EDITOR_ACT_NONE _ANDALSO pendingAction = EDITOR_ACT_NONE _ANDALSO pendingConfirm = EDITOR_MODAL_NONE THEN
+    IF actionCode = EDITOR_ACT_NONE _ANDALSO pendingAction = EDITOR_ACT_NONE THEN
         actionCode = App_PollShortcuts
     END IF
 
@@ -143,19 +138,13 @@ DO
 
     _DISPLAY
 
-    IF pendingAction <> EDITOR_ACT_NONE _ORELSE pendingConfirm <> EDITOR_MODAL_NONE THEN
+    IF pendingAction <> EDITOR_ACT_NONE THEN
         IF pendingDelay > 0 THEN
             pendingDelay = pendingDelay - 1
         ELSE
-            IF pendingAction <> EDITOR_ACT_NONE THEN
-                DIM runAction AS LONG: runAction = pendingAction
-                pendingAction = EDITOR_ACT_NONE
-                App_ExecuteAction runAction, shouldQuit
-            ELSEIF pendingConfirm <> EDITOR_MODAL_NONE THEN
-                DIM runConfirm AS _BYTE: runConfirm = pendingConfirm
-                pendingConfirm = EDITOR_MODAL_NONE
-                App_HandleModalConfirm runConfirm
-            END IF
+            DIM runAction AS LONG: runAction = pendingAction
+            pendingAction = EDITOR_ACT_NONE
+            App_ExecuteAction runAction, shouldQuit
         END IF
     END IF
 
@@ -221,7 +210,7 @@ SUB App_HandleCommandLine ()
     END IF
 
     IF LEN(COMMAND$(1)) > 0 _ANDALSO _FILEEXISTS(COMMAND$(1)) THEN
-        App_OpenPathInteractive COMMAND$(1)
+        App_OpenPathInteractive COMMAND$(1), _FALSE
     END IF
 END SUB
 
@@ -319,8 +308,11 @@ END SUB
 
 ''' @brief Opens a font path by extension: _LOADIMAGE atlases, _LOADFONT fonts, or raw VGA ROM dumps for unknown extensions.
 ''' @param filePath Path to the selected, dropped, browsed, or CLI file.
-SUB App_OpenPathInteractive (filePath AS STRING)
+''' @param skipDiscardPrompt _TRUE when the caller already confirmed discarding unsaved edits.
+SUB App_OpenPathInteractive (filePath AS STRING, skipDiscardPrompt AS _BYTE)
     SHARED App_State AS Editor_State
+
+    IF NOT skipDiscardPrompt _ANDALSO NOT App_ConfirmDiscardOrQuit THEN EXIT SUB
 
     DIM ext AS STRING: ext = LCASE$(Pathname_GetFileExtension(filePath))
     SELECT CASE ext
@@ -329,7 +321,6 @@ SUB App_OpenPathInteractive (filePath AS STRING)
             EXIT SUB
 
         CASE ".psf", ".psfu"
-            IF NOT App_ConfirmDiscardOrQuit THEN EXIT SUB
             DIM psfFont AS BitmapFont
             IF BitmapFont_Load(psfFont, filePath, 0) THEN
                 IF psfFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE psfFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE psfFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE psfFont.glyphH > EDITOR_GLYPH_H_MAX THEN
@@ -371,7 +362,6 @@ SUB App_OpenPathInteractive (filePath AS STRING)
 
                 IF NOT isScalable _ANDALSO minS = maxS _ANDALSO maxIdx = 0 THEN
                     ' Single-size, single-index bitmap font loads directly without a configuration dialog
-                    IF NOT App_ConfirmDiscardOrQuit THEN EXIT SUB
                     DIM singleOpts AS BitmapFont_LoadFontOptions
                     singleOpts.requestedHeight = minS
                     singleOpts.fontIndex = 0
@@ -412,8 +402,6 @@ SUB App_OpenPathInteractive (filePath AS STRING)
     END SELECT
 
     ' Any other extension (or raw .fnt fallback) is validated and loaded as a raw VGA ROM dump
-    IF NOT App_ConfirmDiscardOrQuit THEN EXIT SUB
-
     DIM loadedFont AS BitmapFont
     IF BitmapFont_LoadRaw(loadedFont, filePath) THEN
         IF loadedFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE loadedFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE loadedFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE loadedFont.glyphH > EDITOR_GLYPH_H_MAX THEN
@@ -719,7 +707,6 @@ SUB App_HandleModalConfirm (confirmCode AS _BYTE)
 
     SELECT CASE confirmCode
         CASE EDITOR_MODAL_NEW
-            IF NOT App_ConfirmDiscardOrQuit THEN EXIT SUB
             IF BitmapFont_Create(App_State.activeFont, _CLAMP(App_State.newW, EDITOR_GLYPH_W_MIN, EDITOR_GLYPH_W_MAX), _CLAMP(App_State.newH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX)) THEN
                 IF App_State.newFillBuiltin THEN
                     DIM g AS LONG
@@ -739,7 +726,7 @@ SUB App_HandleModalConfirm (confirmCode AS _BYTE)
             App_State.modalId = EDITOR_MODAL_NONE
 
         CASE EDITOR_MODAL_OPEN_ATLAS
-            IF App_State.impLastOk _ANDALSO App_ConfirmDiscardOrQuit THEN
+            IF App_State.impLastOk THEN
                 BitmapFont_Clone App_State.previewFont, App_State.activeFont
                 App_State.fontPath = App_State.impPath
                 App_State.isDirty = _FALSE
@@ -762,7 +749,7 @@ SUB App_HandleModalConfirm (confirmCode AS _BYTE)
             App_State.modalId = EDITOR_MODAL_NONE
 
         CASE EDITOR_MODAL_OPEN_FONT
-            IF App_State.lfLastOk _ANDALSO App_ConfirmDiscardOrQuit THEN
+            IF App_State.lfLastOk THEN
                 BitmapFont_Clone App_State.previewFont, App_State.activeFont
                 App_State.fontPath = App_State.impPath
                 App_State.saveFormat = EDITOR_SAVE_NONE
@@ -820,7 +807,7 @@ SUB App_HandleModalConfirm (confirmCode AS _BYTE)
             IF App_State.browserSel >= 1 _ANDALSO App_State.browserSel <= App_State.browserCount THEN
                 DIM chosen AS STRING: chosen = App_BrowserFiles(App_State.browserSel)
                 App_State.modalId = EDITOR_MODAL_NONE
-                App_OpenPathInteractive chosen
+                App_OpenPathInteractive chosen, _TRUE
             END IF
     END SELECT
 END SUB
@@ -921,9 +908,13 @@ END FUNCTION
 ''' @param actionCode Action constant (EDITOR_ACT_*).
 ''' @return _TRUE when the action invokes _OPENFILEDIALOG$, _SAVEFILEDIALOG$, or _MESSAGEBOX.
 FUNCTION App_IsBlockingAction (actionCode AS LONG) AS _BYTE
+    SHARED App_State AS Editor_State
+
     SELECT CASE actionCode
         CASE EDITOR_ACT_OPEN, EDITOR_ACT_SAVE, EDITOR_ACT_SAVE_AS, EDITOR_ACT_QUIT
             App_IsBlockingAction = _TRUE
+        CASE EDITOR_ACT_NEW, EDITOR_ACT_BROWSE
+            App_IsBlockingAction = (App_State.activeFont.isValid _ANDALSO App_State.isDirty)
     END SELECT
 END FUNCTION
 
@@ -938,13 +929,16 @@ SUB App_ExecuteAction (actionCode AS LONG, shouldQuit AS _BYTE)
 
     SELECT CASE actionCode
         CASE EDITOR_ACT_OPEN
+            IF NOT App_ConfirmDiscardOrQuit THEN EXIT SUB
             picked = _OPENFILEDIALOG$(EDITOR_APP_NAME + ": Open", , APP_OPEN_FILTER, "Supported Fonts & Images")
-            IF LEN(picked) > 0 THEN App_OpenPathInteractive picked
+            IF LEN(picked) > 0 THEN App_OpenPathInteractive picked, _TRUE
 
         CASE EDITOR_ACT_NEW
+            IF NOT App_ConfirmDiscardOrQuit THEN EXIT SUB
             App_State.modalId = EDITOR_MODAL_NEW
 
         CASE EDITOR_ACT_BROWSE
+            IF NOT App_ConfirmDiscardOrQuit THEN EXIT SUB
             App_OpenBrowser
 
         CASE EDITOR_ACT_SAVE
