@@ -9,7 +9,7 @@ $INCLUDEONCE
 '$INCLUDE:'TUI.bi'
 
 CONST EDITOR_APP_NAME = "VGA Font Editor"
-CONST EDITOR_APP_VERSION = "5.4.5"
+CONST EDITOR_APP_VERSION = "5.5.0"
 
 CONST EDITOR_SCREEN_W& = 1280&
 CONST EDITOR_SCREEN_H& = 720&
@@ -28,13 +28,19 @@ CONST EDITOR_GLYPH_H_MAX& = 64&
 ' Modal dialog identifiers
 CONST EDITOR_MODAL_NONE%% = 0%%
 CONST EDITOR_MODAL_NEW%% = 1%%
-CONST EDITOR_MODAL_IMPORT_ATLAS%% = 2%%
-CONST EDITOR_MODAL_IMPORT_FONT%% = 3%%
-CONST EDITOR_MODAL_EXPORT_PSF1%% = 4%%
-CONST EDITOR_MODAL_EXPORT_ATLAS%% = 5%%
+CONST EDITOR_MODAL_OPEN_ATLAS%% = 2%%
+CONST EDITOR_MODAL_OPEN_FONT%% = 3%%
+CONST EDITOR_MODAL_SAVE_PSF1%% = 4%%
+CONST EDITOR_MODAL_SAVE_ATLAS%% = 5%%
 CONST EDITOR_MODAL_BROWSER%% = 6%%
 CONST EDITOR_MODAL_PREVIEW%% = 7%%
 CONST EDITOR_MODAL_ABOUT%% = 8%%
+
+' Direct-save target formats (EDITOR_SAVE_NONE redirects Save -> Save As...)
+CONST EDITOR_SAVE_NONE%% = 0%%
+CONST EDITOR_SAVE_PSF1%% = 1%%
+CONST EDITOR_SAVE_BDF%% = 2%%
+CONST EDITOR_SAVE_ATLAS%% = 3%%
 
 ' Menu indices
 CONST EDITOR_MENU_COUNT& = 5&
@@ -48,34 +54,31 @@ CONST EDITOR_MENU_HELP& = 5&
 CONST EDITOR_ACT_NONE& = 0&
 CONST EDITOR_ACT_OPEN& = 1&
 CONST EDITOR_ACT_NEW& = 2&
-CONST EDITOR_ACT_IMPORT_ATLAS& = 3&
-CONST EDITOR_ACT_IMPORT_FONT& = 4&
-CONST EDITOR_ACT_BROWSE& = 5&
-CONST EDITOR_ACT_SAVE_PSF1& = 6&
-CONST EDITOR_ACT_SAVE_PSF1_AS& = 7&
-CONST EDITOR_ACT_EXPORT_ATLAS& = 8&
-CONST EDITOR_ACT_QUIT& = 9&
-CONST EDITOR_ACT_UNDO& = 10&
-CONST EDITOR_ACT_REDO& = 11&
-CONST EDITOR_ACT_CUT& = 12&
-CONST EDITOR_ACT_COPY& = 13&
-CONST EDITOR_ACT_PASTE& = 14&
-CONST EDITOR_ACT_CLEAR& = 15&
-CONST EDITOR_ACT_FILL& = 16&
-CONST EDITOR_ACT_INVERT& = 17&
-CONST EDITOR_ACT_FLIP_H& = 18&
-CONST EDITOR_ACT_FLIP_V& = 19&
-CONST EDITOR_ACT_SHIFT_L& = 20&
-CONST EDITOR_ACT_SHIFT_R& = 21&
-CONST EDITOR_ACT_SHIFT_U& = 22&
-CONST EDITOR_ACT_SHIFT_D& = 23&
-CONST EDITOR_ACT_LINE_H& = 24&
-CONST EDITOR_ACT_LINE_V& = 25&
-CONST EDITOR_ACT_BUILTIN_GLYPH& = 26&
-CONST EDITOR_ACT_RESIZE_CANVAS& = 27&
-CONST EDITOR_ACT_RESAMPLE& = 28&
-CONST EDITOR_ACT_PREVIEW& = 29&
-CONST EDITOR_ACT_ABOUT& = 30&
+CONST EDITOR_ACT_BROWSE& = 3&
+CONST EDITOR_ACT_SAVE& = 4&
+CONST EDITOR_ACT_SAVE_AS& = 5&
+CONST EDITOR_ACT_QUIT& = 6&
+CONST EDITOR_ACT_UNDO& = 7&
+CONST EDITOR_ACT_REDO& = 8&
+CONST EDITOR_ACT_CUT& = 9&
+CONST EDITOR_ACT_COPY& = 10&
+CONST EDITOR_ACT_PASTE& = 11&
+CONST EDITOR_ACT_CLEAR& = 12&
+CONST EDITOR_ACT_FILL& = 13&
+CONST EDITOR_ACT_INVERT& = 14&
+CONST EDITOR_ACT_FLIP_H& = 15&
+CONST EDITOR_ACT_FLIP_V& = 16&
+CONST EDITOR_ACT_SHIFT_L& = 17&
+CONST EDITOR_ACT_SHIFT_R& = 18&
+CONST EDITOR_ACT_SHIFT_U& = 19&
+CONST EDITOR_ACT_SHIFT_D& = 20&
+CONST EDITOR_ACT_LINE_H& = 21&
+CONST EDITOR_ACT_LINE_V& = 22&
+CONST EDITOR_ACT_BUILTIN_GLYPH& = 23&
+CONST EDITOR_ACT_RESIZE_CANVAS& = 24&
+CONST EDITOR_ACT_RESAMPLE& = 25&
+CONST EDITOR_ACT_PREVIEW& = 26&
+CONST EDITOR_ACT_ABOUT& = 27&
 
 TYPE Editor_UndoEntry
     glyphW AS LONG
@@ -126,25 +129,34 @@ TYPE Editor_State
     newW AS LONG
     newH AS LONG
     newFillBuiltin AS _BYTE
-    ' Import Atlas modal fields
+    ' Direct Save metadata
+    saveFormat AS _UNSIGNED _BYTE ' EDITOR_SAVE_*
+    saveAtlasFmt AS STRING ' Uppercase lossless image format (PNG/BMP/GIF/QOI/TGA/WEBP)
+    saveAtlasCols AS LONG ' Columns per row used on open or last Save As
+    saveAtlasScale AS LONG ' Atlas pixel scale factor
+    saveAtlasTransparent AS _BYTE ' _TRUE when saving RGBA transparency
+    ' Open Atlas modal fields
     impPath AS STRING
     impOpts AS BitmapFont_AtlasOptions
+    impNeedsReloadImg AS _BYTE
     impNeedsRefresh AS _BYTE
     impLastOk AS _BYTE
-    ' Import System Font modal fields
+    ' Open Font modal fields
     lfOpts AS BitmapFont_LoadFontOptions
     lfMinSize AS LONG
     lfMaxSize AS LONG
+    lfMaxIndex AS LONG
     lfNeedsRefresh AS _BYTE
     lfLastOk AS _BYTE
-    ' Export PSF1 conversion modal fields
+    ' Save PSF1 conversion modal fields
     psfConvMode AS _BYTE ' 0 = crop/pad, 1 = resample
     psfAlignX AS _UNSIGNED _BYTE
     psfTargetH AS LONG
     psfThreshold AS _UNSIGNED _BYTE
     psfPendingPath AS STRING
     psfNeedsRefresh AS _BYTE
-    ' Export Atlas modal fields
+    ' Save Atlas layout modal fields
+    expPendingPath AS STRING
     expFmtIdx AS LONG ' 1=PNG, 2=BMP, 3=GIF, 4=QOI, 5=TGA, 6=WEBP
     expCols AS LONG
     expScale AS LONG
@@ -211,7 +223,7 @@ DECLARE SUB EditorUI_DrawStatusBar (edState AS Editor_State)
 ''' @param outGridY Receives centered grid top pixel Y.
 DECLARE SUB EditorUI_DrawGlyphSheet (fontData AS BitmapFont, px AS LONG, py AS LONG, areaW AS LONG, areaH AS LONG, fgCol AS _UNSIGNED LONG, bgCol AS _UNSIGNED LONG, selectedIdx AS LONG, hoverIdx AS LONG, outCellW AS LONG, outCellH AS LONG, outGridX AS LONG, outGridY AS LONG)
 
-''' @brief Maps an export format index (1..6) to its uppercase lossless format string.
+''' @brief Maps a lossless atlas format index (1..6) to its uppercase format string.
 ''' @param fmtIdx 1=PNG, 2=BMP, 3=GIF, 4=QOI, 5=TGA, 6=WEBP.
 ''' @return Uppercase format name string.
-DECLARE FUNCTION EditorUI_GetExportFormatName (fmtIdx AS LONG) AS STRING
+DECLARE FUNCTION EditorUI_GetAtlasFormatName (fmtIdx AS LONG) AS STRING

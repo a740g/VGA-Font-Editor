@@ -12,18 +12,20 @@ A cross-platform bitmap font editor, importer, exporter, and standalone [BitmapF
 - Pure QB64-PE implementation with no third-party libraries
 - Cross-platform support for Windows, Linux, and macOS (including drag-and-drop via `_ACCEPTFILEDROP`)
 - Unified **256-glyph**, fixed-width canonical font model at any width and height
-- Imports from:
-  - QB64-PE `_LOADFONT` formats (`PSF1`, `PSF2`, `TTF`, `TTC`, `OTF`, `OTC`, `BDF`, `PCF`, `FNT`, `FON`) with automatic size probing
-  - Raw 256-glyph 8-pixel-wide VGA ROM dumps (`.fnt`, `.f16`, `.f14`, `.f08`, `.raw`)
-  - Bitmap font atlas images (`16×16`, `32×8`, or custom grid) with auto-detected grid layout, border/alpha background detection, threshold, and polarity inversion
-- Exports to:
-  - **PSF1** (v1, mode `0`, no Unicode table) — with an explicit conversion dialog when a font is not `8 × 1..255`
-  - **Lossless bitmap atlas images** via `_SAVEIMAGE`: `PNG`, `BMP`, `GIF`, `QOI`, `TGA`, and `WEBP`
+- Opens:
+  - QB64-PE `_LOADFONT` formats (`PSF`, `PSFU`, `BDF`, `PCF`, `TTF`, `TTC`, `OTF`, `OTC`, `PFA`, `PFB`, `CID`, `PFR`, `T42`, `WOFF`, `FON`, `FNT`) — loads `.psf`/`.psfu` and single-size/single-face bitmap fonts directly, and shows a size/face-index preview dialog for scalable or multi-size/multi-face fonts
+  - Bitmap font atlas images supported by `_LOADIMAGE` (`PNG`, `BMP`, `DIB`, `GIF`, `QOI`, `TGA`, `WEBP`, `JPG`, `JPEG`, `JPE`, `JFIF`, `PCX`, `PSD`, `ICO`, `CUR`, `HDR`, `PIC`, `PNM`, `PPM`, `PGM`, `SVG`) with live grid/border/alpha/threshold/polarity preview and optional built-in `_LOADIMAGE` pixel scalers (`SXBR2`, `SXBR3`, `SXBR4`, `MMPX2`, `HQ2XA`, `HQ2XB`, `HQ3XA`, `HQ3XB`)
+  - Raw 256-glyph 8-pixel-wide VGA ROM dumps (any unrecognized file extension is validated as a raw ROM dump; `.fnt` falls back to raw if `_LOADFONT` fails)
+- Saves (`Save` / `Save As...`):
+  - **PSF1** (`.psf`, v1 mode `0`, no Unicode table) — with an explicit conversion dialog when a font is not `8 × 1..255`
+  - **BDF 2.1** (`.bdf`) — CP437-to-Unicode encoded (`ISO10646-1`) at any glyph size, round-tripping through QB64-PE's `_LOADFONT`
+  - **Lossless bitmap atlas images** via `_SAVEIMAGE`: `PNG`, `BMP`, `GIF`, `QOI`, `TGA`, and `WEBP` (white foreground on transparent or black background)
+  - Direct `Save` (`Ctrl+S`) is allowed only when saving back losslessly (plain PSF1 mode `0`, lossless atlas images using the opened/saved layout, or editor-saved `.bdf`); all other fonts redirect to `Save As...`
 - Modern 1280×720 32-bpp resizable UI (`$RESIZE:SMOOTH`, built-in CP437 `_FONT 16`) with:
   - Animated starfield empty state featuring the classic ANSI logo (also available under `Help -> About`)
   - Unified workspace with 16×16 glyph overview, zoomed pixel editor, tools, font metadata, 4×4 tiled preview, and live scaled text preview (`1×`/`2×`/`3×`, optional smooth scaling)
   - Continuous LMB/RMB drag painting with 64-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`)
-  - Built-in recursive `fonts/` browser (`F4`) and full-screen preview (`F5`)
+  - Built-in recursive `fonts/` browser (`Ctrl+B`, shows all files in `fonts/`) and full-screen preview (`F5`)
 - Standalone zero-dependency `BitmapFont.bi` / `BitmapFont.bm` library ready to copy into other QB64-PE apps and games
 
 ## Requirements
@@ -74,12 +76,10 @@ Pass `/?` or `-?` to display syntax help, or drag and drop any supported font or
 | Control | Action |
 | --- | --- |
 | `Ctrl+N` | Create new font (presets `8×8`, `8×14`, `8×16`, or `3×4..32×64`) |
-| `Ctrl+O` | Open font file |
-| `Ctrl+B` | Browse fonts in `fonts/` |
-| `Ctrl+I` | Import bitmap atlas image (with live grid/bg/threshold preview) |
-| `Ctrl+Shift+I` | Import system/bitmap font via `_LOADFONT` |
-| `Ctrl+S` / `Ctrl+Shift+S` | Save PSF1 / Save PSF1 As (explicit conversion dialog if non-conforming) |
-| `Ctrl+E` | Export lossless atlas (`PNG`, `BMP`, `GIF`, `QOI`, `TGA`, `WEBP`) |
+| `Ctrl+O` | Open font or bitmap atlas image (dispatches by extension; unknown extensions try raw VGA ROM) |
+| `Ctrl+B` | Browse all files in `fonts/` |
+| `Ctrl+S` | Save losslessly in place (or redirect to `Save As...` if format/content would be lost) |
+| `Ctrl+Shift+S` | Save As `.psf` (PSF1), `.bdf` (BDF 2.1), or lossless atlas (`.png`/`.bmp`/`.gif`/`.qoi`/`.tga`/`.webp`) |
 | `Ctrl+R` | Convert / resize active font (`8 × 4..64`) |
 | `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) | Undo / Redo (64-step history; 1 entry per drag stroke) |
 | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` | Cut / copy / paste glyph |

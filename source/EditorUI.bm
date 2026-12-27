@@ -231,7 +231,7 @@ FUNCTION EditorUI_DrawMenuBar (edState AS Editor_State) AS LONG
     IF edState.openMenu = 0 _ORELSE edState.modalId <> EDITOR_MODAL_NONE THEN
         IF edState.modalId = EDITOR_MODAL_NONE THEN
             SELECT CASE TUI_GetMenuBarHover
-                CASE EDITOR_MENU_FILE: TUI_SetHelp "File: New, open, browse, import, save PSF1, export atlas, or quit."
+                CASE EDITOR_MENU_FILE: TUI_SetHelp "File: New, open, browse, save, save as, or quit."
                 CASE EDITOR_MENU_EDIT: TUI_SetHelp "Edit: Undo/redo, cut/copy/paste, clear/fill/invert, or load CP437 glyph."
                 CASE EDITOR_MENU_VIEW: TUI_SetHelp "View: Full-screen preview, preview scale (1x/2x/3x), and smooth scaling."
                 CASE EDITOR_MENU_FONT: TUI_SetHelp "Font: Flip, shift, or convert/resize the active font."
@@ -253,22 +253,18 @@ FUNCTION EditorUI_DrawMenuBar (edState AS Editor_State) AS LONG
     DIM count AS LONG
     SELECT CASE edState.openMenu
         CASE EDITOR_MENU_FILE
-            items(1) = "&New Font...            Ctrl+N": itemHelps(1) = "Create a new 256-glyph font (3x4..32x64)."
-            items(2) = "&Open Font...           Ctrl+O": itemHelps(2) = "Open a font file or atlas image from disk."
-            items(3) = "&Browse fonts/...       Ctrl+B": itemHelps(3) = "Browse bundled font files under fonts/."
+            items(1) = "&New...                 Ctrl+N": itemHelps(1) = "Create a new 256-glyph font (3x4..32x64)."
+            items(2) = "&Open...                Ctrl+O": itemHelps(2) = "Open a font file, raw VGA ROM dump, or atlas image."
+            items(3) = "&Browse fonts/...       Ctrl+B": itemHelps(3) = "Browse all bundled files under fonts/."
             items(4) = "-"
-            items(5) = "&Import Atlas...        Ctrl+I": itemHelps(5) = "Import a bitmap font atlas with grid/background controls."
-            items(6) = "Import &Font...   Ctrl+Shift+I": itemHelps(6) = "Import a PSF/BDF/PCF/TTF/OTF font via _LOADFONT."
+            items(5) = "&Save                   Ctrl+S": itemHelps(5) = "Save in place when lossless, otherwise opens Save As..."
+            items(6) = "Save &As...       Ctrl+Shift+S": itemHelps(6) = "Save as PSF1 (.psf), BDF 2.1 (.bdf), or lossless atlas."
             items(7) = "-"
-            items(8) = "&Save PSF1              Ctrl+S": itemHelps(8) = "Save active font as PSF1 (mode 0, no Unicode table)."
-            items(9) = "Save PSF1 &As...  Ctrl+Shift+S": itemHelps(9) = "Choose a new file path and save as PSF1."
-            items(10) = "&Export Atlas...        Ctrl+E": itemHelps(10) = "Export all 256 glyphs as lossless PNG/BMP/GIF/QOI/TGA/WEBP."
-            items(11) = "-"
-            items(12) = "&Quit                   Ctrl+Q": itemHelps(12) = "Exit VGA Font Editor (prompts if unsaved changes exist)."
+            items(8) = "&Quit                   Ctrl+Q": itemHelps(8) = "Exit VGA Font Editor (prompts if unsaved changes exist)."
             IF NOT hasFont THEN
-                disabledMask = _SHL(1~&, 7) OR _SHL(1~&, 8) OR _SHL(1~&, 9)
+                disabledMask = _SHL(1~&, 4) OR _SHL(1~&, 5)
             END IF
-            count = 12
+            count = 8
         CASE EDITOR_MENU_EDIT
             items(1) = "&Undo                   Ctrl+Z": itemHelps(1) = "Revert the previous edit or paint stroke."
             items(2) = "&Redo                   Ctrl+Y": itemHelps(2) = "Reapply a previously undone edit."
@@ -336,12 +332,9 @@ FUNCTION EditorUI_DrawMenuBar (edState AS Editor_State) AS LONG
                     CASE 1: act = EDITOR_ACT_NEW
                     CASE 2: act = EDITOR_ACT_OPEN
                     CASE 3: act = EDITOR_ACT_BROWSE
-                    CASE 5: act = EDITOR_ACT_IMPORT_ATLAS
-                    CASE 6: act = EDITOR_ACT_IMPORT_FONT
-                    CASE 8: act = EDITOR_ACT_SAVE_PSF1
-                    CASE 9: act = EDITOR_ACT_SAVE_PSF1_AS
-                    CASE 10: act = EDITOR_ACT_EXPORT_ATLAS
-                    CASE 12: act = EDITOR_ACT_QUIT
+                    CASE 5: act = EDITOR_ACT_SAVE
+                    CASE 6: act = EDITOR_ACT_SAVE_AS
+                    CASE 8: act = EDITOR_ACT_QUIT
                 END SELECT
             CASE EDITOR_MENU_EDIT
                 SELECT CASE choice
@@ -454,7 +447,7 @@ FUNCTION EditorUI_DrawWorkspace (edState AS Editor_State, outStrokeStart AS _BYT
     IF edState.activeFont.glyphW = BITMAPFONT_PSF1_WIDTH _ANDALSO edState.activeFont.glyphH >= BITMAPFONT_PSF1_HEIGHT_MIN _ANDALSO edState.activeFont.glyphH <= BITMAPFONT_PSF1_HEIGHT_MAX THEN
         TUI_Label 3, 37, 56, "PSF1  : Compatible (8 x 1..255, mode 0)", TUI_THEME_STATUS_OK_FG, TUI_THEME_SURFACE_BG
     ELSE
-        TUI_Label 3, 37, 56, "PSF1  : Needs conversion on export", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
+        TUI_Label 3, 37, 56, "PSF1  : Needs conversion on save", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
     END IF
 
     TUI_Label 3, 38, 56, "Glyph : #" + _TRIM$(STR$(edState.selectedGlyph)) + " (0x" + RIGHT$("0" + HEX$(edState.selectedGlyph), 2) + ")   Pixel: (" + _TRIM$(STR$(edState.cursorX)) + ", " + _TRIM$(STR$(edState.cursorY)) + ")", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
@@ -703,14 +696,14 @@ SUB EditorUI_DrawActiveModal (edState AS Editor_State, browserFiles() AS STRING,
     SELECT CASE edState.modalId
         CASE EDITOR_MODAL_NEW
             __EditorUI_ModalNewFont edState, outConfirmCode
-        CASE EDITOR_MODAL_IMPORT_ATLAS
-            __EditorUI_ModalImportAtlas edState, outConfirmCode
-        CASE EDITOR_MODAL_IMPORT_FONT
-            __EditorUI_ModalImportLoadFont edState, outConfirmCode
-        CASE EDITOR_MODAL_EXPORT_PSF1
-            __EditorUI_ModalExportPSF1Conv edState, outConfirmCode
-        CASE EDITOR_MODAL_EXPORT_ATLAS
-            __EditorUI_ModalExportAtlas edState, outConfirmCode
+        CASE EDITOR_MODAL_OPEN_ATLAS
+            __EditorUI_ModalOpenAtlas edState, outConfirmCode
+        CASE EDITOR_MODAL_OPEN_FONT
+            __EditorUI_ModalOpenFont edState, outConfirmCode
+        CASE EDITOR_MODAL_SAVE_PSF1
+            __EditorUI_ModalSavePSF1Conv edState, outConfirmCode
+        CASE EDITOR_MODAL_SAVE_ATLAS
+            __EditorUI_ModalSaveAtlas edState, outConfirmCode
         CASE EDITOR_MODAL_BROWSER
             __EditorUI_ModalBrowser edState, browserFiles(), outConfirmCode
         CASE EDITOR_MODAL_PREVIEW
@@ -792,18 +785,18 @@ SUB EditorUI_DrawGlyphSheet (fontData AS BitmapFont, px AS LONG, py AS LONG, are
     NEXT i
 END SUB
 
-''' @brief Maps an export format index (1..6) to its uppercase lossless format string.
+''' @brief Maps a lossless atlas format index (1..6) to its uppercase format string.
 ''' @param fmtIdx 1=PNG, 2=BMP, 3=GIF, 4=QOI, 5=TGA, 6=WEBP.
 ''' @return Uppercase format name string.
-FUNCTION EditorUI_GetExportFormatName (fmtIdx AS LONG) AS STRING
+FUNCTION EditorUI_GetAtlasFormatName (fmtIdx AS LONG) AS STRING
     SELECT CASE fmtIdx
-        CASE 1: EditorUI_GetExportFormatName = "PNG"
-        CASE 2: EditorUI_GetExportFormatName = "BMP"
-        CASE 3: EditorUI_GetExportFormatName = "GIF"
-        CASE 4: EditorUI_GetExportFormatName = "QOI"
-        CASE 5: EditorUI_GetExportFormatName = "TGA"
-        CASE 6: EditorUI_GetExportFormatName = "WEBP"
-        CASE ELSE: EditorUI_GetExportFormatName = "PNG"
+        CASE 1: EditorUI_GetAtlasFormatName = "PNG"
+        CASE 2: EditorUI_GetAtlasFormatName = "BMP"
+        CASE 3: EditorUI_GetAtlasFormatName = "GIF"
+        CASE 4: EditorUI_GetAtlasFormatName = "QOI"
+        CASE 5: EditorUI_GetAtlasFormatName = "TGA"
+        CASE 6: EditorUI_GetAtlasFormatName = "WEBP"
+        CASE ELSE: EditorUI_GetAtlasFormatName = "PNG"
     END SELECT
 END FUNCTION
 
@@ -847,28 +840,48 @@ SUB __EditorUI_ModalNewFont (edState AS Editor_State, outConfirmCode AS _BYTE)
     TUI_ModalEnd
 END SUB
 
-''' @brief Renders the Import Atlas modal dialog with live extracted glyph preview.
+''' @brief Renders the Open Bitmap Atlas modal dialog with live extracted glyph preview and load-time scalers.
 ''' @param edState Editor state.
-''' @param outConfirmCode Set to EDITOR_MODAL_IMPORT_ATLAS when confirmed.
-SUB __EditorUI_ModalImportAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
+''' @param outConfirmCode Set to EDITOR_MODAL_OPEN_ATLAS when confirmed.
+SUB __EditorUI_ModalOpenAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
     CONST MX& = 26&
     CONST MY& = 5&
     CONST MW& = 108&
     CONST MH& = 35&
 
-    IF edState.impNeedsRefresh _ANDALSO edState.srcAtlasImg < _INVALID_IMAGE THEN
-        edState.impLastOk = BitmapFont_ImportAtlasImage(edState.previewFont, edState.srcAtlasImg, edState.impOpts)
-        IF edState.impLastOk THEN
-            IF edState.previewFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE edState.previewFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE edState.previewFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE edState.previewFont.glyphH > EDITOR_GLYPH_H_MAX THEN
-                edState.impLastOk = _FALSE
-                edState.previewFont.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+    IF edState.impNeedsReloadImg THEN
+        IF edState.srcAtlasImg < _INVALID_IMAGE THEN
+            _FREEIMAGE edState.srcAtlasImg
+            edState.srcAtlasImg = 0
+        END IF
+        DIM scalerReq AS STRING: scalerReq = BitmapFont_GetScalerName(edState.impOpts.scaler)
+        IF LEN(scalerReq) > 0 THEN
+            edState.srcAtlasImg = _LOADIMAGE(edState.impPath, 32, scalerReq)
+        ELSE
+            edState.srcAtlasImg = _LOADIMAGE(edState.impPath, 32)
+        END IF
+        edState.impNeedsReloadImg = _FALSE
+        edState.impNeedsRefresh = _TRUE
+    END IF
+
+    IF edState.impNeedsRefresh THEN
+        IF edState.srcAtlasImg < _INVALID_IMAGE THEN
+            edState.impLastOk = BitmapFont_ImportAtlasImage(edState.previewFont, edState.srcAtlasImg, edState.impOpts)
+            IF edState.impLastOk THEN
+                IF edState.previewFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE edState.previewFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE edState.previewFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE edState.previewFont.glyphH > EDITOR_GLYPH_H_MAX THEN
+                    edState.impLastOk = _FALSE
+                    edState.previewFont.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+                END IF
             END IF
+        ELSE
+            edState.impLastOk = _FALSE
+            edState.previewFont.lastError = BITMAPFONT_ERR_UNSUPPORTED_FMT
         END IF
         edState.impNeedsRefresh = _FALSE
     END IF
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
-    TUI_Panel MX, MY, MW, MH, "Import Bitmap Atlas", _TRUE
+    TUI_Panel MX, MY, MW, MH, "Open Bitmap Atlas", _TRUE
     TUI_ModalBegin
 
     TUI_Label MX + 2, MY + 2, 104, "File: " + Pathname_GetFileName(edState.impPath), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
@@ -933,12 +946,20 @@ SUB __EditorUI_ModalImportAtlas (edState AS Editor_State, outConfirmCode AS _BYT
         CASE BITMAPFONT_BG_BOTTOM_RIGHT: bgLabel = "&BG: Bot-Right"
         CASE BITMAPFONT_BG_CUSTOM: bgLabel = "&BG: Black"
     END SELECT
-    IF TUI_Button(RX, MY + 22, 24, bgLabel) THEN
+    IF TUI_Button(RX, MY + 22, 22, bgLabel) THEN
         edState.impOpts.bgMode = (edState.impOpts.bgMode + 1) MOD 5
         IF edState.impOpts.bgMode = BITMAPFONT_BG_CUSTOM THEN edState.impOpts.bgColor = &HFF000000~&
         edState.impNeedsRefresh = _TRUE
     END IF
     TUI_SetLastControlHelp "Cycle background detection mode (Auto, Alpha, Top-Left, Bot-Right, Black)."
+
+    DIM scalerDisp AS STRING: scalerDisp = BitmapFont_GetScalerName(edState.impOpts.scaler)
+    IF LEN(scalerDisp) = 0 THEN scalerDisp = "NONE"
+    IF TUI_Button(RX + 23, MY + 22, 22, "Scale&r: " + scalerDisp) THEN
+        edState.impOpts.scaler = (edState.impOpts.scaler + 1) MOD BITMAPFONT_SCALER_COUNT
+        edState.impNeedsReloadImg = _TRUE
+    END IF
+    TUI_SetLastControlHelp "Cycle built-in _LOADIMAGE pixel scaler (NONE, SXBR2..4, MMPX2, HQ2X/3X)."
 
     DIM thr AS SINGLE: thr = TUI_Slider(RX, MY + 26, 40, CSNG(edState.impOpts.threshold), 1!, 255!, "&THR")
     TUI_SetLastControlHelp "Foreground/background cutoff threshold (1..255)."
@@ -953,19 +974,19 @@ SUB __EditorUI_ModalImportAtlas (edState AS Editor_State, outConfirmCode AS _BYT
     END IF
     TUI_SetLastControlHelp "Invert extracted bitmap polarity (swap foreground and background)."
 
-    IF TUI_ButtonEx(RX, MY + 30, 18, "&Import", NOT edState.impLastOk) THEN outConfirmCode = EDITOR_MODAL_IMPORT_ATLAS
-    TUI_SetLastControlHelp "Load the previewed glyphs into the editor."
+    IF TUI_ButtonEx(RX, MY + 30, 18, "&Open", NOT edState.impLastOk) THEN outConfirmCode = EDITOR_MODAL_OPEN_ATLAS
+    TUI_SetLastControlHelp "Open the previewed glyphs in the editor."
     IF TUI_Button(RX + 20, MY + 30, 18, "&Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
-    TUI_SetLastControlHelp "Cancel atlas import and close dialog (Esc)."
+    TUI_SetLastControlHelp "Cancel opening this atlas and close dialog (Esc)."
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
     TUI_ModalEnd
 END SUB
 
-''' @brief Renders the Import System Font (_LOADFONT) modal dialog with probed size range and live preview.
+''' @brief Renders the Open Font (_LOADFONT) modal dialog for multi-size or multi-index font files.
 ''' @param edState Editor state.
-''' @param outConfirmCode Set to EDITOR_MODAL_IMPORT_FONT when confirmed.
-SUB __EditorUI_ModalImportLoadFont (edState AS Editor_State, outConfirmCode AS _BYTE)
+''' @param outConfirmCode Set to EDITOR_MODAL_OPEN_FONT when confirmed.
+SUB __EditorUI_ModalOpenFont (edState AS Editor_State, outConfirmCode AS _BYTE)
     CONST MX& = 30&
     CONST MY& = 5&
     CONST MW& = 100&
@@ -983,7 +1004,7 @@ SUB __EditorUI_ModalImportLoadFont (edState AS Editor_State, outConfirmCode AS _
     END IF
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
-    TUI_Panel MX, MY, MW, MH, "Import Font (_LOADFONT)", _TRUE
+    TUI_Panel MX, MY, MW, MH, "Open Font (_LOADFONT)", _TRUE
     TUI_ModalBegin
 
     TUI_Label MX + 2, MY + 2, 96, "File: " + Pathname_GetFileName(edState.impPath), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
@@ -1005,34 +1026,58 @@ SUB __EditorUI_ModalImportLoadFont (edState AS Editor_State, outConfirmCode AS _
         TUI_Label RX, MY + 5, 39, "Result Size : " + _TRIM$(STR$(edState.previewFont.glyphW)) + "x" + _TRIM$(STR$(edState.previewFont.glyphH)) + " px", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
     END IF
 
-    DIM newH AS LONG: newH = TUI_NumberSpinner(RX, MY + 8, "&Height:", edState.lfOpts.requestedHeight, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX, 1)
-    TUI_SetLastControlHelp "Requested pixel height passed to _LOADFONT (4..64)."
-    IF newH <> edState.lfOpts.requestedHeight THEN
-        edState.lfOpts.requestedHeight = newH
-        edState.lfNeedsRefresh = _TRUE
+    DIM ctrlY AS LONG: ctrlY = MY + 8
+    IF edState.lfMaxIndex > 0 THEN
+        DIM newIdx AS LONG: newIdx = TUI_NumberSpinner(RX, ctrlY, "Font Inde&x:", edState.lfOpts.fontIndex, 0, edState.lfMaxIndex, 1)
+        TUI_SetLastControlHelp "Select face index inside this font collection (0.." + _TRIM$(STR$(edState.lfMaxIndex)) + ")."
+        IF newIdx <> edState.lfOpts.fontIndex THEN
+            edState.lfOpts.fontIndex = newIdx
+            DIM AS LONG reMin, reMax
+            IF BitmapFont_ProbeFontSizes(edState.impPath, newIdx, reMin, reMax) THEN
+                edState.lfMinSize = reMin
+                edState.lfMaxSize = reMax
+                edState.lfOpts.requestedHeight = _CLAMP(edState.lfOpts.requestedHeight, _MAX(EDITOR_GLYPH_H_MIN, reMin), _MIN(EDITOR_GLYPH_H_MAX, reMax))
+            END IF
+            edState.lfNeedsRefresh = _TRUE
+        END IF
+        ctrlY = ctrlY + 2
     END IF
 
-    DIM thr AS SINGLE: thr = TUI_Slider(RX, MY + 11, 36, CSNG(edState.lfOpts.threshold), 1!, 255!, "&THR")
+    IF edState.lfMinSize < edState.lfMaxSize THEN
+        DIM hMin AS LONG: hMin = _MAX(EDITOR_GLYPH_H_MIN, edState.lfMinSize)
+        DIM hMax AS LONG: hMax = _MIN(EDITOR_GLYPH_H_MAX, edState.lfMaxSize)
+        IF hMin > hMax THEN hMin = EDITOR_GLYPH_H_MIN: hMax = EDITOR_GLYPH_H_MAX
+        DIM newH AS LONG: newH = TUI_NumberSpinner(RX, ctrlY, "&Height    :", edState.lfOpts.requestedHeight, hMin, hMax, 1)
+        TUI_SetLastControlHelp "Requested pixel height passed to _LOADFONT (" + _TRIM$(STR$(hMin)) + ".." + _TRIM$(STR$(hMax)) + ")."
+        IF newH <> edState.lfOpts.requestedHeight THEN
+            edState.lfOpts.requestedHeight = newH
+            edState.lfNeedsRefresh = _TRUE
+        END IF
+    ELSE
+        TUI_Label RX, ctrlY, 39, "Height     : " + _TRIM$(STR$(edState.lfOpts.requestedHeight)) + " px (fixed)", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    END IF
+
+    DIM thr AS SINGLE: thr = TUI_Slider(RX, ctrlY + 3, 36, CSNG(edState.lfOpts.threshold), 1!, 255!, "&THR")
     TUI_SetLastControlHelp "Brightness cutoff used when rasterizing glyphs to 1-bit monochrome."
     IF INT(thr) <> edState.lfOpts.threshold THEN
         edState.lfOpts.threshold = INT(thr)
         edState.lfNeedsRefresh = _TRUE
     END IF
 
-    IF TUI_Checkbox(RX, MY + 14, "Clip to &ascender (_FONTHEIGHT)", edState.lfOpts.clipToAscender, _FALSE) THEN
+    IF TUI_Checkbox(RX, ctrlY + 6, "Clip to &ascender (_FONTHEIGHT)", edState.lfOpts.clipToAscender, _FALSE) THEN
         edState.lfOpts.clipToAscender = NOT edState.lfOpts.clipToAscender
         edState.lfNeedsRefresh = _TRUE
     END IF
     TUI_SetLastControlHelp "Use _FONTHEIGHT instead of taller _UFONTHEIGHT when extracting glyphs."
 
-    TUI_Label RX, MY + 17, 39, "Note: QB64-PE maps codepoints 0..255", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
-    TUI_Label RX, MY + 18, 39, "through CP437 for fonts that include", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
-    TUI_Label RX, MY + 19, 39, "a Unicode table. Review preview above.", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
+    TUI_Label RX, ctrlY + 9, 39, "Note: QB64-PE maps codepoints 0..255", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
+    TUI_Label RX, ctrlY + 10, 39, "through CP437 for fonts that include", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
+    TUI_Label RX, ctrlY + 11, 39, "a Unicode table. Review preview above.", TUI_THEME_STATUS_WARN_FG, TUI_THEME_SURFACE_BG
 
-    IF TUI_ButtonEx(RX, MY + 29, 17, "&Import", NOT edState.lfLastOk) THEN outConfirmCode = EDITOR_MODAL_IMPORT_FONT
-    TUI_SetLastControlHelp "Load the previewed 256 glyphs into the editor."
+    IF TUI_ButtonEx(RX, MY + 29, 17, "&Open", NOT edState.lfLastOk) THEN outConfirmCode = EDITOR_MODAL_OPEN_FONT
+    TUI_SetLastControlHelp "Open the previewed 256 glyphs in the editor."
     IF TUI_Button(RX + 19, MY + 29, 17, "&Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
-    TUI_SetLastControlHelp "Cancel font import and close dialog (Esc)."
+    TUI_SetLastControlHelp "Cancel opening this font and close dialog (Esc)."
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
     TUI_ModalEnd
@@ -1040,8 +1085,8 @@ END SUB
 
 ''' @brief Renders the explicit PSF1 conversion modal shown when glyphW <> 8 or glyphH > 255.
 ''' @param edState Editor state.
-''' @param outConfirmCode Set to EDITOR_MODAL_EXPORT_PSF1 when user confirms conversion and save.
-SUB __EditorUI_ModalExportPSF1Conv (edState AS Editor_State, outConfirmCode AS _BYTE)
+''' @param outConfirmCode Set to EDITOR_MODAL_SAVE_PSF1 when user confirms conversion and save.
+SUB __EditorUI_ModalSavePSF1Conv (edState AS Editor_State, outConfirmCode AS _BYTE)
     CONST MX& = 34&
     CONST MY& = 7&
     CONST MW& = 92&
@@ -1061,7 +1106,7 @@ SUB __EditorUI_ModalExportPSF1Conv (edState AS Editor_State, outConfirmCode AS _
     DIM modalTitle AS STRING
     DIM confirmLabel AS STRING
     IF LEN(edState.psfPendingPath) > 0 THEN
-        modalTitle = "PSF1 Export Conversion Required"
+        modalTitle = "PSF1 Conversion Required"
         confirmLabel = "C&onvert && Save"
     ELSE
         modalTitle = "Convert / Resize Active Font"
@@ -1115,7 +1160,7 @@ SUB __EditorUI_ModalExportPSF1Conv (edState AS Editor_State, outConfirmCode AS _
         END IF
     END IF
 
-    IF TUI_Button(RX, MY + 24, 19, confirmLabel) THEN outConfirmCode = EDITOR_MODAL_EXPORT_PSF1
+    IF TUI_Button(RX, MY + 24, 19, confirmLabel) THEN outConfirmCode = EDITOR_MODAL_SAVE_PSF1
     TUI_SetLastControlHelp "Apply conversion and proceed with saving or resizing."
     IF TUI_Button(RX + 21, MY + 24, 17, "&Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
     TUI_SetLastControlHelp "Cancel conversion and close dialog (Esc)."
@@ -1124,61 +1169,52 @@ SUB __EditorUI_ModalExportPSF1Conv (edState AS Editor_State, outConfirmCode AS _
     TUI_ModalEnd
 END SUB
 
-''' @brief Renders the Lossless Atlas Image Export modal dialog.
+''' @brief Renders the Atlas Save Layout modal dialog shown when saving to a lossless image via Save As...
 ''' @param edState Editor state.
-''' @param outConfirmCode Set to EDITOR_MODAL_EXPORT_ATLAS when confirmed.
-SUB __EditorUI_ModalExportAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
+''' @param outConfirmCode Set to EDITOR_MODAL_SAVE_ATLAS when confirmed.
+SUB __EditorUI_ModalSaveAtlas (edState AS Editor_State, outConfirmCode AS _BYTE)
     CONST MX& = 46&
-    CONST MY& = 10&
+    CONST MY& = 11&
     CONST MW& = 68&
-    CONST MH& = 24&
+    CONST MH& = 22&
+
+    DIM fmtName AS STRING: fmtName = EditorUI_GetAtlasFormatName(edState.expFmtIdx)
 
     TUI_SetModalState _TRUE, MX, MY, MW, MH
-    TUI_Panel MX, MY, MW, MH, "Export Lossless Atlas Image", _TRUE
+    TUI_Panel MX, MY, MW, MH, "Atlas Save Layout", _TRUE
     TUI_ModalBegin
 
-    TUI_Label MX + 3, MY + 2, 60, "Format (lossless only via _SAVEIMAGE):", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
-    IF TUI_ToggleButton(MX + 3, MY + 3, 9, "&PNG", edState.expFmtIdx = 1) THEN edState.expFmtIdx = 1
-    TUI_SetLastControlHelp "Export as lossless PNG (supports 32-bpp transparency)."
-    IF TUI_ToggleButton(MX + 13, MY + 3, 9, "&BMP", edState.expFmtIdx = 2) THEN edState.expFmtIdx = 2
-    TUI_SetLastControlHelp "Export as uncompressed BMP (opaque background only)."
-    IF TUI_ToggleButton(MX + 23, MY + 3, 9, "&GIF", edState.expFmtIdx = 3) THEN edState.expFmtIdx = 3
-    TUI_SetLastControlHelp "Export as indexed lossless GIF (supports transparency)."
-    IF TUI_ToggleButton(MX + 33, MY + 3, 9, "&QOI", edState.expFmtIdx = 4) THEN edState.expFmtIdx = 4
-    TUI_SetLastControlHelp "Export as lossless QOI (supports 32-bpp transparency)."
-    IF TUI_ToggleButton(MX + 43, MY + 3, 9, "&TGA", edState.expFmtIdx = 5) THEN edState.expFmtIdx = 5
-    TUI_SetLastControlHelp "Export as lossless TGA (supports 32-bpp transparency)."
-    IF TUI_ToggleButton(MX + 53, MY + 3, 10, "&WEBP", edState.expFmtIdx = 6) THEN edState.expFmtIdx = 6
-    TUI_SetLastControlHelp "Export as lossless WEBP (supports 32-bpp transparency)."
+    TUI_Label MX + 3, MY + 2, 62, "File  : " + Pathname_GetFileName(edState.expPendingPath), TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+    TUI_Label MX + 3, MY + 3, 62, "Format: " + fmtName + " (lossless via _SAVEIMAGE)", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
 
-    TUI_Label MX + 3, MY + 7, 60, "Grid Layout:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
-    IF TUI_ToggleButton(MX + 3, MY + 8, 13, "&16x16", edState.expCols = 16) THEN edState.expCols = 16
+    TUI_Label MX + 3, MY + 5, 60, "Grid Layout:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
+    IF TUI_ToggleButton(MX + 3, MY + 6, 13, "&16x16", edState.expCols = 16) THEN edState.expCols = 16
     TUI_SetLastControlHelp "Arrange glyphs in 16 columns by 16 rows."
-    IF TUI_ToggleButton(MX + 18, MY + 8, 13, "&32x8", edState.expCols = 32) THEN edState.expCols = 32
+    IF TUI_ToggleButton(MX + 18, MY + 6, 13, "&32x8", edState.expCols = 32) THEN edState.expCols = 32
     TUI_SetLastControlHelp "Arrange glyphs in 32 columns by 8 rows."
-    IF TUI_ToggleButton(MX + 33, MY + 8, 13, "&8x32", edState.expCols = 8) THEN edState.expCols = 8
+    IF TUI_ToggleButton(MX + 33, MY + 6, 13, "&8x32", edState.expCols = 8) THEN edState.expCols = 8
     TUI_SetLastControlHelp "Arrange glyphs in 8 columns by 32 rows."
-    IF TUI_ToggleButton(MX + 48, MY + 8, 13, "&64x4", edState.expCols = 64) THEN edState.expCols = 64
+    IF TUI_ToggleButton(MX + 48, MY + 6, 13, "&64x4", edState.expCols = 64) THEN edState.expCols = 64
     TUI_SetLastControlHelp "Arrange glyphs in 64 columns by 4 rows."
 
-    edState.expScale = TUI_NumberSpinner(MX + 3, MY + 12, "&Scale factor:", edState.expScale, 1, 4, 1)
-    TUI_SetLastControlHelp "Integer pixel scale factor for exported atlas (1x..4x)."
+    edState.expScale = TUI_NumberSpinner(MX + 3, MY + 10, "Scale &factor:", edState.expScale, 1, 4, 1)
+    TUI_SetLastControlHelp "Integer pixel scale factor for saved atlas (1x..4x)."
 
     DIM isBmp AS _BYTE: isBmp = (edState.expFmtIdx = 2)
     IF isBmp THEN edState.expTransparent = _FALSE
-    IF TUI_Checkbox(MX + 3, MY + 14, "Transpa&rent background (RGBA formats)", edState.expTransparent, isBmp) THEN
+    IF TUI_Checkbox(MX + 3, MY + 12, "Transpa&rent background (RGBA formats)", edState.expTransparent, isBmp) THEN
         edState.expTransparent = NOT edState.expTransparent
     END IF
-    TUI_SetLastControlHelp "Export transparent background pixels instead of opaque black (non-BMP)."
+    TUI_SetLastControlHelp "Save transparent background pixels instead of opaque black (non-BMP)."
 
     DIM outW AS LONG: outW = edState.expCols * edState.activeFont.glyphW * edState.expScale
     DIM outH AS LONG: outH = (256 \ edState.expCols) * edState.activeFont.glyphH * edState.expScale
-    TUI_Label MX + 3, MY + 16, 62, "Output size: " + _TRIM$(STR$(outW)) + "x" + _TRIM$(STR$(outH)) + " px", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
+    TUI_Label MX + 3, MY + 14, 62, "Output size: " + _TRIM$(STR$(outW)) + "x" + _TRIM$(STR$(outH)) + " px", TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
 
-    IF TUI_Button(MX + 16, MY + 19, 16, "&Export...") THEN outConfirmCode = EDITOR_MODAL_EXPORT_ATLAS
-    TUI_SetLastControlHelp "Choose output filename and save the atlas image."
-    IF TUI_Button(MX + 36, MY + 19, 16, "&Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
-    TUI_SetLastControlHelp "Cancel atlas export and close dialog (Esc)."
+    IF TUI_Button(MX + 16, MY + 17, 16, "&Save") THEN outConfirmCode = EDITOR_MODAL_SAVE_ATLAS
+    TUI_SetLastControlHelp "Save the bitmap font atlas to the chosen file path."
+    IF TUI_Button(MX + 36, MY + 17, 16, "&Cancel") THEN edState.modalId = EDITOR_MODAL_NONE
+    TUI_SetLastControlHelp "Cancel saving this atlas and close dialog (Esc)."
     IF TUI_ModalCancelled THEN edState.modalId = EDITOR_MODAL_NONE
 
     TUI_ModalEnd
@@ -1304,8 +1340,8 @@ SUB __EditorUI_ModalAbout (edState AS Editor_State)
     END IF
 
     DIM line1 AS STRING: line1 = EDITOR_APP_NAME + " v" + EDITOR_APP_VERSION + " - Copyright (c) 2026 Samuel Gomes"
-    DIM line2 AS STRING: line2 = "Imports: _LOADFONT formats, raw VGA ROM fonts, _LOADIMAGE bitmap atlases"
-    DIM line3 AS STRING: line3 = "Exports: PSF1 (mode 0), bitmap atlases (_SAVEIMAGE lossless formats)"
+    DIM line2 AS STRING: line2 = "Opens: _LOADFONT formats, raw VGA ROM dumps, _LOADIMAGE bitmap atlases"
+    DIM line3 AS STRING: line3 = "Saves: PSF1 (mode 0), BDF 2.1, lossless atlas (PNG/BMP/GIF/QOI/TGA/WEBP)"
 
     TUI_Label MX + 3, MY + 21, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line1)) \ 2)) + line1, TUI_THEME_DATA_FG, TUI_THEME_SURFACE_BG
     TUI_Label MX + 3, MY + 23, TEXT_W, SPACE$(_MAX(0, (TEXT_W - LEN(line2)) \ 2)) + line2, TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG

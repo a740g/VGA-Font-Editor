@@ -10,6 +10,11 @@ $INCLUDEONCE
 CONST __BITMAPFONT_PSF1_MAGIC0~%% = &H36~%%
 CONST __BITMAPFONT_PSF1_MAGIC1~%% = &H04~%%
 CONST __BITMAPFONT_PSF1_MODE0~%% = &H00~%%
+CONST __BITMAPFONT_PSF2_MAGIC0~%% = &H72~%%
+CONST __BITMAPFONT_PSF2_MAGIC1~%% = &HB5~%%
+CONST __BITMAPFONT_PSF2_MAGIC2~%% = &H4A~%%
+CONST __BITMAPFONT_PSF2_MAGIC3~%% = &H86~%%
+CONST __BITMAPFONT_MAX_PROBE_INDEX& = 31&
 CONST __BITMAPFONT_MAX_LONG& = 2147483647&
 CONST __BITMAPFONT_MAX_COLOR~& = &HFFFFFFFF~&
 CONST __BITMAPFONT_TRANSPARENT~& = &H00000000~&
@@ -221,6 +226,159 @@ FUNCTION BitmapFont_SavePSF1 (fontData AS BitmapFont, fileName AS STRING, overwr
 
     fontData.lastError = BITMAPFONT_OK
     BitmapFont_SavePSF1 = _TRUE
+END FUNCTION
+
+''' @brief Encodes any valid 256-glyph font to BDF 2.1 text using CP437-to-Unicode glyph encodings via _MAPUNICODE.
+''' @param fontData Source font instance (any glyphW >= 1, glyphH >= 1).
+''' @param fontName Optional XLFD family name (sanitized; defaults to "VGAFontEditor" when empty).
+''' @param outBuffer Receives the LF-delimited BDF 2.1 text on success, or an empty string on failure.
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_EncodeBDF (fontData AS BitmapFont, fontName AS STRING, outBuffer AS STRING) AS _BYTE
+    outBuffer = _STR_EMPTY
+
+    IF NOT fontData.isValid THEN
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    IF fontData.glyphW < 1 _ORELSE fontData.glyphH < 1 THEN
+        fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    IF LEN(fontData.glyphData) <> BITMAPFONT_GLYPH_COUNT * fontData.glyphBytes THEN
+        fontData.lastError = BITMAPFONT_ERR_BAD_DIMENSIONS
+        EXIT FUNCTION
+    END IF
+
+    DIM family AS STRING: family = __BitmapFont_SanitizeBDFName(fontName)
+    IF LEN(family) = 0 THEN family = "VGAFontEditor"
+
+    DIM lf AS STRING: lf = _CHR_LF
+    DIM gw AS LONG: gw = fontData.glyphW
+    DIM gh AS LONG: gh = fontData.glyphH
+    DIM rb AS LONG: rb = fontData.rowBytes
+    DIM descent AS LONG: descent = gh \ 4
+    DIM ascent AS LONG: ascent = gh - descent
+    DIM swidthX AS LONG: swidthX = INT((CSNG(gw) * 1000!) / CSNG(gh) + 0.5!)
+    DIM ptSize AS LONG: ptSize = gh * 10
+    DIM avgW AS LONG: avgW = gw * 10
+
+    DIM s AS STRING
+    s = "STARTFONT 2.1" + lf
+    s = s + "FONT -VGAFontEditor-" + family + "-Medium-R-Normal--" + _TRIM$(STR$(gh)) + "-" + _TRIM$(STR$(ptSize)) + "-72-72-C-" + _TRIM$(STR$(avgW)) + "-ISO10646-1" + lf
+    s = s + "SIZE " + _TRIM$(STR$(gh)) + " 72 72" + lf
+    s = s + "FONTBOUNDINGBOX " + _TRIM$(STR$(gw)) + " " + _TRIM$(STR$(gh)) + " 0 " + _TRIM$(STR$(-descent)) + lf
+    s = s + "STARTPROPERTIES 14" + lf
+    s = s + "FAMILY_NAME " + _CHR_QUOTE + family + _CHR_QUOTE + lf
+    s = s + "WEIGHT_NAME " + _CHR_QUOTE + "Medium" + _CHR_QUOTE + lf
+    s = s + "SLANT " + _CHR_QUOTE + "R" + _CHR_QUOTE + lf
+    s = s + "SETWIDTH_NAME " + _CHR_QUOTE + "Normal" + _CHR_QUOTE + lf
+    s = s + "PIXEL_SIZE " + _TRIM$(STR$(gh)) + lf
+    s = s + "POINT_SIZE " + _TRIM$(STR$(ptSize)) + lf
+    s = s + "RESOLUTION_X 72" + lf
+    s = s + "RESOLUTION_Y 72" + lf
+    s = s + "SPACING " + _CHR_QUOTE + "C" + _CHR_QUOTE + lf
+    s = s + "AVERAGE_WIDTH " + _TRIM$(STR$(avgW)) + lf
+    s = s + "CHARSET_REGISTRY " + _CHR_QUOTE + "ISO10646" + _CHR_QUOTE + lf
+    s = s + "CHARSET_ENCODING " + _CHR_QUOTE + "1" + _CHR_QUOTE + lf
+    s = s + "FONT_ASCENT " + _TRIM$(STR$(ascent)) + lf
+    s = s + "FONT_DESCENT " + _TRIM$(STR$(descent)) + lf
+    s = s + "ENDPROPERTIES" + lf
+    s = s + "CHARS " + _TRIM$(STR$(BITMAPFONT_GLYPH_COUNT)) + lf
+
+    DIM gwStr AS STRING: gwStr = _TRIM$(STR$(gw))
+    DIM ghStr AS STRING: ghStr = _TRIM$(STR$(gh))
+    DIM bbStr AS STRING: bbStr = gwStr + " " + ghStr + " 0 " + _TRIM$(STR$(-descent))
+    DIM swStr AS STRING: swStr = "SWIDTH " + _TRIM$(STR$(swidthX)) + " 0" + lf
+    DIM dwStr AS STRING: dwStr = "DWIDTH " + gwStr + " 0" + lf
+
+    DIM AS LONG g, y, bIdx, baseOff, rowOff, encVal
+    DIM rowHex AS STRING
+    DIM gStr AS STRING
+    FOR g = 0 TO BITMAPFONT_GLYPH_COUNT - 1
+        encVal = _MAPUNICODE(g)
+        IF encVal < 0 THEN encVal = g
+
+        gStr = "STARTCHAR char" + __BitmapFont_ByteHex(g) + lf
+        gStr = gStr + "ENCODING " + _TRIM$(STR$(encVal)) + lf
+        gStr = gStr + swStr + dwStr
+        gStr = gStr + "BBX " + bbStr + lf
+        gStr = gStr + "BITMAP" + lf
+
+        baseOff = g * fontData.glyphBytes + 1
+        FOR y = 0 TO gh - 1
+            rowOff = baseOff + y * rb
+            rowHex = _STR_EMPTY
+            FOR bIdx = 0 TO rb - 1
+                rowHex = rowHex + __BitmapFont_ByteHex(ASC(fontData.glyphData, rowOff + bIdx))
+            NEXT bIdx
+            gStr = gStr + rowHex + lf
+        NEXT y
+
+        s = s + gStr + "ENDCHAR" + lf
+    NEXT g
+
+    outBuffer = s + "ENDFONT" + lf
+    fontData.lastError = BITMAPFONT_OK
+    BitmapFont_EncodeBDF = _TRUE
+END FUNCTION
+
+''' @brief Saves any valid 256-glyph font to disk in BDF 2.1 format using CP437-to-Unicode glyph encodings.
+''' @param fontData Source font instance (any glyphW >= 1, glyphH >= 1).
+''' @param fileName Destination .bdf file path.
+''' @param fontName Optional XLFD family name (defaults to file base name or "VGAFontEditor").
+''' @param overwrite _TRUE to overwrite an existing file, _FALSE to fail with BITMAPFONT_ERR_FILE_EXISTS.
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+FUNCTION BitmapFont_SaveBDF (fontData AS BitmapFont, fileName AS STRING, fontName AS STRING, overwrite AS _BYTE) AS _BYTE
+    IF LEN(fileName) = 0 THEN
+        fontData.lastError = BITMAPFONT_ERR_INVALID_ARG
+        EXIT FUNCTION
+    END IF
+
+    IF NOT overwrite _ANDALSO _FILEEXISTS(fileName) THEN
+        fontData.lastError = BITMAPFONT_ERR_FILE_EXISTS
+        EXIT FUNCTION
+    END IF
+
+    IF NOT __BitmapFont_ParentDirExists(fileName) THEN
+        fontData.lastError = BITMAPFONT_ERR_IO
+        EXIT FUNCTION
+    END IF
+
+    DIM effName AS STRING: effName = fontName
+    IF LEN(_TRIM$(effName)) = 0 THEN
+        effName = __BitmapFont_GetBaseName(fileName)
+    END IF
+
+    DIM bdfData AS STRING
+    IF NOT BitmapFont_EncodeBDF(fontData, effName, bdfData) THEN EXIT FUNCTION
+
+    _WRITEFILE fileName, bdfData
+    IF NOT _FILEEXISTS(fileName) THEN
+        fontData.lastError = BITMAPFONT_ERR_IO
+        EXIT FUNCTION
+    END IF
+
+    fontData.lastError = BITMAPFONT_OK
+    BitmapFont_SaveBDF = _TRUE
+END FUNCTION
+
+''' @brief Returns the _LOADIMAGE requirements string for a BITMAPFONT_SCALER_* constant (empty string for NONE).
+''' @param scaler Scaler constant (BITMAPFONT_SCALER_*).
+''' @return Uppercase QB64-PE scaler name, or empty string for NONE.
+FUNCTION BitmapFont_GetScalerName (scaler AS _UNSIGNED _BYTE) AS STRING
+    SELECT CASE scaler
+        CASE BITMAPFONT_SCALER_SXBR2: BitmapFont_GetScalerName = "SXBR2"
+        CASE BITMAPFONT_SCALER_SXBR3: BitmapFont_GetScalerName = "SXBR3"
+        CASE BITMAPFONT_SCALER_SXBR4: BitmapFont_GetScalerName = "SXBR4"
+        CASE BITMAPFONT_SCALER_MMPX2: BitmapFont_GetScalerName = "MMPX2"
+        CASE BITMAPFONT_SCALER_HQ2XA: BitmapFont_GetScalerName = "HQ2XA"
+        CASE BITMAPFONT_SCALER_HQ2XB: BitmapFont_GetScalerName = "HQ2XB"
+        CASE BITMAPFONT_SCALER_HQ3XA: BitmapFont_GetScalerName = "HQ3XA"
+        CASE BITMAPFONT_SCALER_HQ3XB: BitmapFont_GetScalerName = "HQ3XB"
+        CASE ELSE: BitmapFont_GetScalerName = _STR_EMPTY
+    END SELECT
 END FUNCTION
 
 ''' @brief Creates a resized copy of all 256 glyphs by cropping or padding the canvas according to alignment.
@@ -859,18 +1017,30 @@ END FUNCTION
 ''' @param outMinSize Receives the minimum supported pixel height.
 ''' @param outMaxSize Receives the maximum supported pixel height.
 ''' @return _TRUE if a valid size range was found, otherwise _FALSE.
-''' @note Scalable formats (.ttf, .ttc, .otf, .otc) return BITMAPFONT_SCALABLE_SIZE_MIN..MAX without probing.
+''' @note Scalable formats (.ttf, .ttc, .otf, .otc, .pfa, .pfb, .cid, .pfr, .t42, .woff) return BITMAPFONT_SCALABLE_SIZE_MIN..MAX without probing.
 FUNCTION BitmapFont_ProbeFontSizes (fileName AS STRING, fontIndex AS LONG, outMinSize AS LONG, outMaxSize AS LONG) AS _BYTE
     outMinSize = 0
     outMaxSize = 0
 
     IF LEN(fileName) = 0 _ORELSE NOT _FILEEXISTS(fileName) THEN EXIT FUNCTION
 
-    IF __BitmapFont_IsScalableExt(__BitmapFont_GetLowerExt(fileName)) THEN
+    DIM ext AS STRING: ext = __BitmapFont_GetLowerExt(fileName)
+    IF __BitmapFont_IsScalableExt(ext) THEN
         outMinSize = BITMAPFONT_SCALABLE_SIZE_MIN
         outMaxSize = BITMAPFONT_SCALABLE_SIZE_MAX
         BitmapFont_ProbeFontSizes = _TRUE
         EXIT FUNCTION
+    END IF
+
+    IF ext = ".psf" _ORELSE ext = ".psfu" THEN
+        DIM psfMode0 AS _BYTE
+        DIM psfH AS LONG
+        IF __BitmapFont_InspectPSFHeader(fileName, psfMode0, psfH) _ANDALSO psfH >= 1 THEN
+            outMinSize = psfH
+            outMaxSize = psfH
+            BitmapFont_ProbeFontSizes = _TRUE
+            EXIT FUNCTION
+        END IF
     END IF
 
     DIM AS LONG probeSize, minSize, maxSize, fontHandle
@@ -893,7 +1063,43 @@ FUNCTION BitmapFont_ProbeFontSizes (fileName AS STRING, fontIndex AS LONG, outMi
     END IF
 END FUNCTION
 
-''' @brief Loads a font from disk by auto-dispatching between _LOADFONT, bitmap atlas image, and raw VGA ROM dump.
+''' @brief Probes both pixel height range (face 0) and maximum 0-based collection face index for a _LOADFONT font.
+''' @param fileName Path to the font file.
+''' @param outMinSize Receives the minimum supported pixel height for face 0.
+''' @param outMaxSize Receives the maximum supported pixel height for face 0.
+''' @param outMaxIndex Receives the highest valid 0-based font index (0 for single-face fonts).
+''' @return _TRUE if face 0 loaded successfully, otherwise _FALSE.
+FUNCTION BitmapFont_ProbeFont (fileName AS STRING, outMinSize AS LONG, outMaxSize AS LONG, outMaxIndex AS LONG) AS _BYTE
+    outMinSize = 0
+    outMaxSize = 0
+    outMaxIndex = 0
+
+    IF NOT BitmapFont_ProbeFontSizes(fileName, 0, outMinSize, outMaxSize) THEN EXIT FUNCTION
+
+    DIM ext AS STRING: ext = __BitmapFont_GetLowerExt(fileName)
+    IF ext = ".psf" _ORELSE ext = ".psfu" THEN
+        BitmapFont_ProbeFont = _TRUE
+        EXIT FUNCTION
+    END IF
+
+    DIM sampleSize AS LONG: sampleSize = outMinSize
+    IF __BitmapFont_IsScalableExt(ext) THEN sampleSize = 16
+
+    DIM AS LONG idx, testHandle
+    FOR idx = 1 TO __BITMAPFONT_MAX_PROBE_INDEX
+        testHandle = _LOADFONT(fileName, sampleSize, "MONOSPACE, DONTBLEND", idx)
+        IF testHandle > 0 THEN
+            outMaxIndex = idx
+            _FREEFONT testHandle
+        ELSE
+            EXIT FOR
+        END IF
+    NEXT idx
+
+    BitmapFont_ProbeFont = _TRUE
+END FUNCTION
+
+''' @brief Loads a font from disk by auto-dispatching between _LOADIMAGE (atlases), _LOADFONT (fonts), and raw VGA ROM dumps.
 ''' @param fontData Font instance to populate.
 ''' @param fileName Path to the font file.
 ''' @param requestedHeight Desired pixel height for _LOADFONT sources (0 = auto-probe or default 16).
@@ -923,23 +1129,11 @@ FUNCTION BitmapFont_Load (fontData AS BitmapFont, fileName AS STRING, requestedH
     atOpts.threshold = BITMAPFONT_DEFAULT_THRESHOLD
 
     SELECT CASE ext
-        CASE ".png", ".bmp", ".gif", ".qoi", ".tga", ".webp", ".jpg", ".jpeg", ".pcx", ".psd", ".ico", ".hdr"
+        CASE ".png", ".bmp", ".dib", ".gif", ".qoi", ".tga", ".webp", ".jpg", ".jpeg", ".jpe", ".jfif", ".pcx", ".psd", ".ico", ".cur", ".hdr", ".pic", ".pnm", ".ppm", ".pgm", ".svg"
             BitmapFont_Load = BitmapFont_ImportAtlas(fontData, fileName, atOpts)
             EXIT FUNCTION
 
-        CASE ".256"
-            BitmapFont_Load = BitmapFont_LoadRaw(fontData, fileName)
-            EXIT FUNCTION
-
-        CASE ".f16", ".f14", ".f08", ".f07", ".f06", ".raw"
-            IF BitmapFont_LoadRaw(fontData, fileName) THEN
-                BitmapFont_Load = _TRUE
-                EXIT FUNCTION
-            END IF
-            BitmapFont_Load = BitmapFont_ImportLoadFont(fontData, fileName, lfOpts)
-            EXIT FUNCTION
-
-        CASE ".psf", ".psfu", ".bdf", ".pcf", ".ttf", ".ttc", ".otf", ".otc", ".fon"
+        CASE ".psf", ".psfu", ".bdf", ".pcf", ".ttf", ".ttc", ".otf", ".otc", ".pfa", ".pfb", ".cid", ".pfr", ".t42", ".woff", ".fon"
             BitmapFont_Load = BitmapFont_ImportLoadFont(fontData, fileName, lfOpts)
             EXIT FUNCTION
 
@@ -951,16 +1145,6 @@ FUNCTION BitmapFont_Load (fontData AS BitmapFont, fileName AS STRING, requestedH
             BitmapFont_Load = BitmapFont_LoadRaw(fontData, fileName)
             EXIT FUNCTION
     END SELECT
-
-    IF BitmapFont_ImportLoadFont(fontData, fileName, lfOpts) THEN
-        BitmapFont_Load = _TRUE
-        EXIT FUNCTION
-    END IF
-
-    IF BitmapFont_ImportAtlas(fontData, fileName, atOpts) THEN
-        BitmapFont_Load = _TRUE
-        EXIT FUNCTION
-    END IF
 
     BitmapFont_Load = BitmapFont_LoadRaw(fontData, fileName)
 END FUNCTION
@@ -983,10 +1167,19 @@ FUNCTION BitmapFont_ImportLoadFont (fontData AS BitmapFont, fileName AS STRING, 
         EXIT FUNCTION
     END IF
 
+    DIM ext AS STRING: ext = __BitmapFont_GetLowerExt(fileName)
+    DIM isPSF1Mode0 AS _BYTE
+    DIM psfH AS LONG
+    IF ext = ".psf" _ORELSE ext = ".psfu" THEN
+        DIM psfOk AS _BYTE: psfOk = __BitmapFont_InspectPSFHeader(fileName, isPSF1Mode0, psfH)
+    END IF
+
     DIM loadH AS LONG: loadH = options.requestedHeight
     IF loadH <= 0 THEN
-        IF __BitmapFont_IsScalableExt(__BitmapFont_GetLowerExt(fileName)) THEN
+        IF __BitmapFont_IsScalableExt(ext) THEN
             loadH = 16
+        ELSEIF psfH >= 1 THEN
+            loadH = psfH
         ELSE
             DIM AS LONG minS, maxS
             IF NOT BitmapFont_ProbeFontSizes(fileName, options.fontIndex, minS, maxS) THEN
@@ -1085,6 +1278,7 @@ FUNCTION BitmapFont_ImportLoadFont (fontData AS BitmapFont, fileName AS STRING, 
     fontData.meta.detectedCols = 16
     fontData.meta.detectedRows = 16
     fontData.meta.detectedBgColor = __BITMAPFONT_OPAQUE_BLACK
+    fontData.meta.isPSF1Mode0 = isPSF1Mode0
     fontData.lastError = BITMAPFONT_OK
     fontData.swDirty = _TRUE
 
@@ -1109,7 +1303,13 @@ FUNCTION BitmapFont_ImportAtlas (fontData AS BitmapFont, fileName AS STRING, opt
         EXIT FUNCTION
     END IF
 
-    DIM imgHandle AS LONG: imgHandle = _LOADIMAGE(fileName, 32)
+    DIM scalerName AS STRING: scalerName = BitmapFont_GetScalerName(options.scaler)
+    DIM imgHandle AS LONG
+    IF LEN(scalerName) > 0 THEN
+        imgHandle = _LOADIMAGE(fileName, 32, scalerName)
+    ELSE
+        imgHandle = _LOADIMAGE(fileName, 32)
+    END IF
     IF imgHandle >= _INVALID_IMAGE THEN
         BitmapFont_Free fontData
         fontData.lastError = BITMAPFONT_ERR_UNSUPPORTED_FMT
@@ -1779,12 +1979,97 @@ END FUNCTION
 
 ''' @brief Internal helper identifying scalable outline font extensions.
 ''' @param ext Lowercase file extension with leading dot.
-''' @return _TRUE for .ttf, .ttc, .otf, or .otc.
+''' @return _TRUE for FreeType scalable formats (.ttf, .ttc, .otf, .otc, .pfa, .pfb, .cid, .pfr, .t42, .woff).
 FUNCTION __BitmapFont_IsScalableExt (ext AS STRING) AS _BYTE
     SELECT CASE ext
-        CASE ".ttf", ".ttc", ".otf", ".otc"
+        CASE ".ttf", ".ttc", ".otf", ".otc", ".pfa", ".pfb", ".cid", ".pfr", ".t42", ".woff"
             __BitmapFont_IsScalableExt = _TRUE
     END SELECT
+END FUNCTION
+
+''' @brief Internal metadata-only check reading the PSF1/PSF2 header without decoding glyphs.
+''' @param fileName Path to a PSF file.
+''' @param outIsPSF1Mode0 Receives _TRUE strictly for PSF1, mode 0 (256 glyphs, no Unicode table).
+''' @param outHeight Receives the native pixel height stored in the header, or 0 if unrecognized.
+''' @return _TRUE if a valid PSF1 or PSF2 magic signature was detected.
+FUNCTION __BitmapFont_InspectPSFHeader (fileName AS STRING, outIsPSF1Mode0 AS _BYTE, outHeight AS LONG) AS _BYTE
+    outIsPSF1Mode0 = _FALSE
+    outHeight = 0
+
+    IF NOT _FILEEXISTS(fileName) THEN EXIT FUNCTION
+
+    DIM ff AS LONG: ff = FREEFILE
+    OPEN fileName FOR BINARY ACCESS READ AS #ff
+    DIM fileLen AS _INTEGER64: fileLen = LOF(ff)
+    IF fileLen >= 4 THEN
+        DIM readLen AS LONG: readLen = 4
+        IF fileLen >= 32 THEN readLen = 32
+        DIM hdr AS STRING: hdr = SPACE$(readLen)
+        GET #ff, 1, hdr
+
+        IF ASC(hdr, 1) = __BITMAPFONT_PSF1_MAGIC0 _ANDALSO ASC(hdr, 2) = __BITMAPFONT_PSF1_MAGIC1 THEN
+            DIM psfMode AS _UNSIGNED _BYTE: psfMode = ASC(hdr, 3)
+            DIM psfCharsize AS LONG: psfCharsize = ASC(hdr, 4)
+            IF psfMode <= &H07~%% _ANDALSO psfCharsize >= 1 THEN
+                outHeight = psfCharsize
+                outIsPSF1Mode0 = (psfMode = __BITMAPFONT_PSF1_MODE0)
+                __BitmapFont_InspectPSFHeader = _TRUE
+            END IF
+        ELSEIF readLen >= 32 _ANDALSO ASC(hdr, 1) = __BITMAPFONT_PSF2_MAGIC0 _ANDALSO ASC(hdr, 2) = __BITMAPFONT_PSF2_MAGIC1 _ANDALSO ASC(hdr, 3) = __BITMAPFONT_PSF2_MAGIC2 _ANDALSO ASC(hdr, 4) = __BITMAPFONT_PSF2_MAGIC3 THEN
+            DIM psf2H AS LONG: psf2H = CVL(MID$(hdr, 25, 4))
+            IF psf2H >= 1 _ANDALSO psf2H <= 128 THEN
+                outHeight = psf2H
+                outIsPSF1Mode0 = _FALSE
+                __BitmapFont_InspectPSFHeader = _TRUE
+            END IF
+        END IF
+    END IF
+    CLOSE #ff
+END FUNCTION
+
+''' @brief Internal helper returning a filename without directory or extension.
+''' @param fileName Input file path.
+''' @return Base filename string.
+FUNCTION __BitmapFont_GetBaseName (fileName AS STRING) AS STRING
+    DIM slashPos AS LONG: slashPos = _INSTRREV(fileName, "/")
+    DIM backPos AS LONG: backPos = _INSTRREV(fileName, "\")
+    DIM sepPos AS LONG: sepPos = slashPos
+    IF backPos > sepPos THEN sepPos = backPos
+
+    DIM basePart AS STRING: basePart = MID$(fileName, sepPos + 1)
+    DIM dotPos AS LONG: dotPos = _INSTRREV(basePart, ".")
+    IF dotPos > 1 THEN basePart = LEFT$(basePart, dotPos - 1)
+    __BitmapFont_GetBaseName = basePart
+END FUNCTION
+
+''' @brief Internal helper sanitizing a font family name for XLFD/BDF headers.
+''' @param rawName Input font name.
+''' @return Printable ASCII token free of spaces, quotes, and hyphens.
+FUNCTION __BitmapFont_SanitizeBDFName (rawName AS STRING) AS STRING
+    DIM outStr AS STRING
+    DIM i AS LONG
+    DIM ch AS _UNSIGNED _BYTE
+    FOR i = 1 TO LEN(rawName)
+        ch = ASC(rawName, i)
+        IF (ch >= 48 AND ch <= 57) _ORELSE (ch >= 65 AND ch <= 90) _ORELSE (ch >= 97 AND ch <= 122) _ORELSE ch = 95 THEN
+            outStr = outStr + CHR$(ch)
+        ELSEIF ch = 32 _ORELSE ch = 45 THEN
+            outStr = outStr + "_"
+        END IF
+    NEXT i
+    __BitmapFont_SanitizeBDFName = _TRIM$(outStr)
+END FUNCTION
+
+''' @brief Internal helper formatting a byte (0..255) as exactly 2 uppercase hex characters.
+''' @param value Byte value (0..255).
+''' @return 2-character uppercase hex string.
+FUNCTION __BitmapFont_ByteHex (value AS _UNSIGNED _BYTE) AS STRING
+    DIM h AS STRING: h = HEX$(value)
+    IF LEN(h) = 1 THEN
+        __BitmapFont_ByteHex = "0" + h
+    ELSE
+        __BitmapFont_ByteHex = h
+    END IF
 END FUNCTION
 
 ''' @brief Internal helper validating uppercase image format names against the lossless export allowlist.

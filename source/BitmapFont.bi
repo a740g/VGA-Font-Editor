@@ -25,6 +25,18 @@ CONST BITMAPFONT_BG_TOP_LEFT~%% = 2~%%
 CONST BITMAPFONT_BG_BOTTOM_RIGHT~%% = 3~%%
 CONST BITMAPFONT_BG_CUSTOM~%% = 4~%%
 
+' Built-in _LOADIMAGE pixel scalers (applied at load time for atlas images)
+CONST BITMAPFONT_SCALER_NONE~%% = 0~%%
+CONST BITMAPFONT_SCALER_SXBR2~%% = 1~%%
+CONST BITMAPFONT_SCALER_SXBR3~%% = 2~%%
+CONST BITMAPFONT_SCALER_SXBR4~%% = 3~%%
+CONST BITMAPFONT_SCALER_MMPX2~%% = 4~%%
+CONST BITMAPFONT_SCALER_HQ2XA~%% = 5~%%
+CONST BITMAPFONT_SCALER_HQ2XB~%% = 6~%%
+CONST BITMAPFONT_SCALER_HQ3XA~%% = 7~%%
+CONST BITMAPFONT_SCALER_HQ3XB~%% = 8~%%
+CONST BITMAPFONT_SCALER_COUNT~%% = 9~%%
+
 ' Alignment for canvas crop / pad conversion
 CONST BITMAPFONT_ALIGN_LEFT~%% = 0~%%
 CONST BITMAPFONT_ALIGN_CENTER~%% = 1~%%
@@ -73,6 +85,7 @@ TYPE BitmapFont_AtlasOptions
     bgColor AS _UNSIGNED LONG ' Used when bgMode = BITMAPFONT_BG_CUSTOM
     threshold AS _UNSIGNED _BYTE ' Cutoff 1..255 (default 128)
     invertPolarity AS _BYTE ' _TRUE to invert fg/bg during extraction
+    scaler AS _UNSIGNED _BYTE ' BITMAPFONT_SCALER_* (load-time _LOADIMAGE pixel scaler)
 END TYPE
 
 ' Import options for QB64-PE _LOADFONT sources
@@ -95,6 +108,7 @@ TYPE BitmapFont_ImportMeta
     detectedBgColor AS _UNSIGNED LONG
     wasPadded AS _BYTE
     wasTruncated AS _BYTE
+    isPSF1Mode0 AS _BYTE ' _TRUE when loaded PSF is v1, mode 0 (256 glyphs, no Unicode table)
 END TYPE
 
 ' Caller-owned bitmap font instance (always 256 glyphs; free with BitmapFont_Free)
@@ -156,6 +170,26 @@ DECLARE FUNCTION BitmapFont_EncodePSF1 (fontData AS BitmapFont, outBuffer AS STR
 ''' @param overwrite _TRUE to overwrite an existing file, _FALSE to fail with BITMAPFONT_ERR_FILE_EXISTS.
 ''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
 DECLARE FUNCTION BitmapFont_SavePSF1 (fontData AS BitmapFont, fileName AS STRING, overwrite AS _BYTE) AS _BYTE
+
+''' @brief Encodes any valid 256-glyph font to BDF 2.1 text using CP437-to-Unicode glyph encodings via _MAPUNICODE.
+''' @param fontData Source font instance (any glyphW >= 1, glyphH >= 1).
+''' @param fontName Optional XLFD family name (sanitized; defaults to "VGAFontEditor" when empty).
+''' @param outBuffer Receives the LF-delimited BDF 2.1 text on success, or an empty string on failure.
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+DECLARE FUNCTION BitmapFont_EncodeBDF (fontData AS BitmapFont, fontName AS STRING, outBuffer AS STRING) AS _BYTE
+
+''' @brief Saves any valid 256-glyph font to disk in BDF 2.1 format using CP437-to-Unicode glyph encodings.
+''' @param fontData Source font instance (any glyphW >= 1, glyphH >= 1).
+''' @param fileName Destination .bdf file path.
+''' @param fontName Optional XLFD family name (defaults to file base name or "VGAFontEditor").
+''' @param overwrite _TRUE to overwrite an existing file, _FALSE to fail with BITMAPFONT_ERR_FILE_EXISTS.
+''' @return _TRUE on success, otherwise _FALSE (check fontData.lastError).
+DECLARE FUNCTION BitmapFont_SaveBDF (fontData AS BitmapFont, fileName AS STRING, fontName AS STRING, overwrite AS _BYTE) AS _BYTE
+
+''' @brief Returns the _LOADIMAGE requirements string for a BITMAPFONT_SCALER_* constant (empty string for NONE).
+''' @param scaler Scaler constant (BITMAPFONT_SCALER_*).
+''' @return Uppercase QB64-PE scaler name, or empty string for NONE.
+DECLARE FUNCTION BitmapFont_GetScalerName (scaler AS _UNSIGNED _BYTE) AS STRING
 
 ''' @brief Creates a resized copy of all 256 glyphs by cropping or padding the canvas according to alignment.
 ''' @param srcFont Source font instance.
@@ -296,8 +330,16 @@ DECLARE SUB BitmapFont_SetGlyphBuiltin (fontData AS BitmapFont, glyphIdx AS LONG
 ''' @param outMinSize Receives the minimum supported pixel height.
 ''' @param outMaxSize Receives the maximum supported pixel height.
 ''' @return _TRUE if a valid size range was found, otherwise _FALSE.
-''' @note Scalable formats (.ttf, .ttc, .otf, .otc) return BITMAPFONT_SCALABLE_SIZE_MIN..MAX without probing.
+''' @note Scalable formats (.ttf, .ttc, .otf, .otc, .pfa, .pfb, .cid, .pfr, .t42, .woff) return BITMAPFONT_SCALABLE_SIZE_MIN..MAX without probing.
 DECLARE FUNCTION BitmapFont_ProbeFontSizes (fileName AS STRING, fontIndex AS LONG, outMinSize AS LONG, outMaxSize AS LONG) AS _BYTE
+
+''' @brief Probes both pixel height range (face 0) and maximum 0-based collection face index for a _LOADFONT font.
+''' @param fileName Path to the font file.
+''' @param outMinSize Receives the minimum supported pixel height for face 0.
+''' @param outMaxSize Receives the maximum supported pixel height for face 0.
+''' @param outMaxIndex Receives the highest valid 0-based font index (0 for single-face fonts).
+''' @return _TRUE if face 0 loaded successfully, otherwise _FALSE.
+DECLARE FUNCTION BitmapFont_ProbeFont (fileName AS STRING, outMinSize AS LONG, outMaxSize AS LONG, outMaxIndex AS LONG) AS _BYTE
 
 ''' @brief Loads a font from disk by auto-dispatching between _LOADFONT, bitmap atlas image, and raw VGA ROM dump.
 ''' @param fontData Font instance to populate.

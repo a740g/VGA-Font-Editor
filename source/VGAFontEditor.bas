@@ -17,8 +17,8 @@ $VERSIONINFO:OriginalFilename='VGAFontEditor.exe'
 $VERSIONINFO:ProductName='VGA Font Editor'
 $VERSIONINFO:Web='https://github.com/a740g'
 $VERSIONINFO:Comments='https://github.com/a740g'
-$VERSIONINFO:FILEVERSION#=5,4,5,0
-$VERSIONINFO:PRODUCTVERSION#=5,4,5,0
+$VERSIONINFO:FILEVERSION#=5,5,0,0
+$VERSIONINFO:PRODUCTVERSION#=5,5,0,0
 $EXEICON:'./VGAFontEditor.ico'
 
 $RESIZE:SMOOTH
@@ -39,7 +39,8 @@ $COLOR:32
 '$INCLUDE:'Vector2f.bm'
 
 CONST __APP_FPS& = 60&
-CONST __APP_BROWSER_EXTS = ".psf|.PSF|.psfu|.PSFU|.bdf|.BDF|.pcf|.PCF|.ttf|.TTF|.ttc|.TTC|.otf|.OTF|.otc|.OTC|.fnt|.FNT|.F16|.f16|.F14|.f14|.F08|.f08|.F07|.f07|.F06|.f06|.raw|.RAW|.png|.PNG|.bmp|.BMP|.gif|.GIF|.qoi|.QOI|.tga|.TGA|.webp|.WEBP"
+CONST __APP_OPEN_FILTER = "*.psf|*.psfu|*.bdf|*.pcf|*.ttf|*.ttc|*.otf|*.otc|*.pfa|*.pfb|*.cid|*.pfr|*.t42|*.woff|*.fon|*.fnt|*.png|*.bmp|*.dib|*.gif|*.qoi|*.tga|*.webp|*.jpg|*.jpeg|*.jpe|*.jfif|*.pcx|*.psd|*.ico|*.cur|*.hdr|*.pic|*.pnm|*.ppm|*.pgm|*.svg"
+CONST __APP_SAVE_FILTER = "*.psf|*.bdf|*.png|*.bmp|*.gif|*.qoi|*.tga|*.webp"
 
 DIM __Ed_State AS Editor_State
 DIM __Ed_Undo(1 TO EDITOR_UNDO_MAX) AS Editor_UndoEntry
@@ -72,7 +73,7 @@ DO
         pendingDelay = 1
     END IF
 
-    ' Handle drag-and-drop file import (opens first dropped file)
+    ' Handle drag-and-drop file open (opens first dropped file)
     IF TUI_HasDroppedFiles THEN
         DIM droppedPath AS STRING: droppedPath = TUI_GetDroppedFile(1)
         IF LEN(droppedPath) > 0 _ANDALSO _FILEEXISTS(droppedPath) THEN
@@ -119,8 +120,7 @@ DO
 
     ' Defer blocking OS dialogs until a settled frame (closed menu, raised button) is displayed
     IF modalConfirm <> EDITOR_MODAL_NONE THEN
-        IF modalConfirm = EDITOR_MODAL_EXPORT_ATLAS _ORELSE modalConfirm = EDITOR_MODAL_NEW _ORELSE modalConfirm = EDITOR_MODAL_IMPORT_ATLAS _ORELSE modalConfirm = EDITOR_MODAL_IMPORT_FONT THEN
-            IF modalConfirm = EDITOR_MODAL_EXPORT_ATLAS THEN __Ed_State.modalId = EDITOR_MODAL_NONE
+        IF modalConfirm = EDITOR_MODAL_NEW _ORELSE modalConfirm = EDITOR_MODAL_OPEN_ATLAS _ORELSE modalConfirm = EDITOR_MODAL_OPEN_FONT THEN
             pendingConfirm = modalConfirm
             pendingDelay = 1
         ELSE
@@ -315,25 +315,105 @@ SUB __Ed_RestoreUndoSnapshot (slotIdx AS LONG)
     __Ed_UpdateWindowTitle
 END SUB
 
-''' @brief Opens a font path by dispatching images to Import Atlas, scalable/BDF/PCF to Import Font, and PSF/raw directly.
-''' @param filePath Path to the selected or dropped file.
+''' @brief Opens a font path by extension: _LOADIMAGE atlases, _LOADFONT fonts, or raw VGA ROM dumps for unknown extensions.
+''' @param filePath Path to the selected, dropped, browsed, or CLI file.
 SUB __Ed_OpenPathInteractive (filePath AS STRING)
     SHARED __Ed_State AS Editor_State
 
     DIM ext AS STRING: ext = LCASE$(Pathname_GetFileExtension(filePath))
     SELECT CASE ext
-        CASE ".png", ".bmp", ".gif", ".qoi", ".tga", ".webp", ".jpg", ".jpeg", ".pcx", ".psd", ".ico", ".hdr"
-            __Ed_BeginImportAtlas filePath
+        CASE ".png", ".bmp", ".dib", ".gif", ".qoi", ".tga", ".webp", ".jpg", ".jpeg", ".jpe", ".jfif", ".pcx", ".psd", ".ico", ".cur", ".hdr", ".pic", ".pnm", ".ppm", ".pgm", ".svg"
+            __Ed_BeginOpenAtlas filePath
             EXIT SUB
-        CASE ".ttf", ".ttc", ".otf", ".otc", ".bdf", ".pcf"
-            __Ed_BeginImportLoadFont filePath
+
+        CASE ".psf", ".psfu"
+            IF NOT __Ed_ConfirmDiscardOrQuit THEN EXIT SUB
+            DIM psfFont AS BitmapFont
+            IF BitmapFont_Load(psfFont, filePath, 0) THEN
+                IF psfFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE psfFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE psfFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE psfFont.glyphH > EDITOR_GLYPH_H_MAX THEN
+                    DIM psfBad AS STRING: psfBad = _TRIM$(STR$(psfFont.glyphW)) + "x" + _TRIM$(STR$(psfFont.glyphH))
+                    __Ed_State.statusText = "Unsupported glyph size " + psfBad + " (editor supports 3x4..32x64)"
+                    _MESSAGEBOX EDITOR_APP_NAME, "Cannot open " + Pathname_GetFileName(filePath) + _CHR_CR + "Glyph size " + psfBad + " is outside the editor range (3x4..32x64).", "error"
+                    BitmapFont_Free psfFont
+                    EXIT SUB
+                END IF
+                BitmapFont_Clone psfFont, __Ed_State.activeFont
+                BitmapFont_Free psfFont
+                __Ed_State.fontPath = filePath
+                __Ed_State.isDirty = _FALSE
+                IF ext = ".psf" _ANDALSO __Ed_State.activeFont.meta.isPSF1Mode0 THEN
+                    __Ed_State.saveFormat = EDITOR_SAVE_PSF1
+                ELSE
+                    __Ed_State.saveFormat = EDITOR_SAVE_NONE
+                END IF
+                __Ed_State.cursorX = 0
+                __Ed_State.cursorY = 0
+                __Ed_State.statusText = "Opened: " + Pathname_GetFileName(filePath)
+                __Ed_ResetUndo
+                __Ed_UpdateWindowTitle
+            ELSE
+                __Ed_State.statusText = "Open failed: " + BitmapFont_GetErrorText(psfFont.lastError)
+                _MESSAGEBOX EDITOR_APP_NAME, "Failed to open " + Pathname_GetFileName(filePath) + _CHR_CR + BitmapFont_GetErrorText(psfFont.lastError), "error"
+                BitmapFont_Free psfFont
+            END IF
             EXIT SUB
+
+        CASE ".bdf", ".pcf", ".ttf", ".ttc", ".otf", ".otc", ".pfa", ".pfb", ".cid", ".pfr", ".t42", ".woff", ".fon", ".fnt"
+            DIM AS LONG minS, maxS, maxIdx
+            IF BitmapFont_ProbeFont(filePath, minS, maxS, maxIdx) THEN
+                DIM isScalable AS _BYTE
+                SELECT CASE ext
+                    CASE ".ttf", ".ttc", ".otf", ".otc", ".pfa", ".pfb", ".cid", ".pfr", ".t42", ".woff"
+                        isScalable = _TRUE
+                END SELECT
+
+                IF NOT isScalable _ANDALSO minS = maxS _ANDALSO maxIdx = 0 THEN
+                    ' Single-size, single-index bitmap font loads directly without a configuration dialog
+                    IF NOT __Ed_ConfirmDiscardOrQuit THEN EXIT SUB
+                    DIM singleOpts AS BitmapFont_LoadFontOptions
+                    singleOpts.requestedHeight = minS
+                    singleOpts.fontIndex = 0
+                    singleOpts.threshold = BITMAPFONT_DEFAULT_THRESHOLD
+                    singleOpts.clipToAscender = _FALSE
+                    DIM singleFont AS BitmapFont
+                    IF BitmapFont_ImportLoadFont(singleFont, filePath, singleOpts) THEN
+                        IF singleFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE singleFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE singleFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE singleFont.glyphH > EDITOR_GLYPH_H_MAX THEN
+                            DIM sBad AS STRING: sBad = _TRIM$(STR$(singleFont.glyphW)) + "x" + _TRIM$(STR$(singleFont.glyphH))
+                            __Ed_State.statusText = "Unsupported glyph size " + sBad + " (editor supports 3x4..32x64)"
+                            _MESSAGEBOX EDITOR_APP_NAME, "Cannot open " + Pathname_GetFileName(filePath) + _CHR_CR + "Glyph size " + sBad + " is outside the editor range (3x4..32x64).", "error"
+                            BitmapFont_Free singleFont
+                            EXIT SUB
+                        END IF
+                        BitmapFont_Clone singleFont, __Ed_State.activeFont
+                        BitmapFont_Free singleFont
+                        __Ed_State.fontPath = filePath
+                        __Ed_State.isDirty = _FALSE
+                        __Ed_State.saveFormat = EDITOR_SAVE_NONE
+                        __Ed_State.cursorX = 0
+                        __Ed_State.cursorY = 0
+                        __Ed_State.statusText = "Opened: " + Pathname_GetFileName(filePath)
+                        __Ed_ResetUndo
+                        __Ed_UpdateWindowTitle
+                    ELSE
+                        __Ed_State.statusText = "Open failed: " + BitmapFont_GetErrorText(singleFont.lastError)
+                        _MESSAGEBOX EDITOR_APP_NAME, "Failed to open " + Pathname_GetFileName(filePath) + _CHR_CR + BitmapFont_GetErrorText(singleFont.lastError), "error"
+                        BitmapFont_Free singleFont
+                    END IF
+                ELSE
+                    __Ed_BeginOpenFont filePath, minS, maxS, maxIdx, isScalable
+                END IF
+                EXIT SUB
+            ELSEIF ext <> ".fnt" THEN
+                _MESSAGEBOX EDITOR_APP_NAME, "No supported sizes found via _LOADFONT for:" + _CHR_CR + Pathname_GetFileName(filePath), "error"
+                EXIT SUB
+            END IF
     END SELECT
 
+    ' Any other extension (or raw .fnt fallback) is validated and loaded as a raw VGA ROM dump
     IF NOT __Ed_ConfirmDiscardOrQuit THEN EXIT SUB
 
     DIM loadedFont AS BitmapFont
-    IF BitmapFont_Load(loadedFont, filePath, 0) THEN
+    IF BitmapFont_LoadRaw(loadedFont, filePath) THEN
         IF loadedFont.glyphW < EDITOR_GLYPH_W_MIN _ORELSE loadedFont.glyphW > EDITOR_GLYPH_W_MAX _ORELSE loadedFont.glyphH < EDITOR_GLYPH_H_MIN _ORELSE loadedFont.glyphH > EDITOR_GLYPH_H_MAX THEN
             DIM badDims AS STRING: badDims = _TRIM$(STR$(loadedFont.glyphW)) + "x" + _TRIM$(STR$(loadedFont.glyphH))
             __Ed_State.statusText = "Unsupported glyph size " + badDims + " (editor supports 3x4..32x64)"
@@ -346,21 +426,22 @@ SUB __Ed_OpenPathInteractive (filePath AS STRING)
         BitmapFont_Free loadedFont
         __Ed_State.fontPath = filePath
         __Ed_State.isDirty = _FALSE
+        __Ed_State.saveFormat = EDITOR_SAVE_NONE
         __Ed_State.cursorX = 0
         __Ed_State.cursorY = 0
-        __Ed_State.statusText = "Loaded: " + Pathname_GetFileName(filePath)
+        __Ed_State.statusText = "Opened: " + Pathname_GetFileName(filePath)
         __Ed_ResetUndo
         __Ed_UpdateWindowTitle
     ELSE
-        __Ed_State.statusText = "Load failed: " + BitmapFont_GetErrorText(loadedFont.lastError)
+        __Ed_State.statusText = "Open failed: " + BitmapFont_GetErrorText(loadedFont.lastError)
         _MESSAGEBOX EDITOR_APP_NAME, "Failed to open " + Pathname_GetFileName(filePath) + _CHR_CR + BitmapFont_GetErrorText(loadedFont.lastError), "error"
         BitmapFont_Free loadedFont
     END IF
 END SUB
 
-''' @brief Opens the Import Atlas modal preloaded with the given image file.
+''' @brief Opens the Open Bitmap Atlas modal preloaded with the given image file.
 ''' @param filePath Path to the atlas image file.
-SUB __Ed_BeginImportAtlas (filePath AS STRING)
+SUB __Ed_BeginOpenAtlas (filePath AS STRING)
     SHARED __Ed_State AS Editor_State
 
     IF __Ed_State.srcAtlasImg < _INVALID_IMAGE THEN
@@ -386,74 +467,176 @@ SUB __Ed_BeginImportAtlas (filePath AS STRING)
     __Ed_State.impOpts.bgMode = BITMAPFONT_BG_AUTO
     __Ed_State.impOpts.threshold = BITMAPFONT_DEFAULT_THRESHOLD
     __Ed_State.impOpts.invertPolarity = _FALSE
+    __Ed_State.impOpts.scaler = BITMAPFONT_SCALER_NONE
+    __Ed_State.impNeedsReloadImg = _FALSE
     __Ed_State.impNeedsRefresh = _TRUE
-    __Ed_State.modalId = EDITOR_MODAL_IMPORT_ATLAS
+    __Ed_State.modalId = EDITOR_MODAL_OPEN_ATLAS
 END SUB
 
-''' @brief Opens the Import System Font (_LOADFONT) modal after probing supported pixel sizes.
+''' @brief Opens the Open Font (_LOADFONT) modal for a multi-size or multi-index font file.
 ''' @param filePath Path to the font file.
-SUB __Ed_BeginImportLoadFont (filePath AS STRING)
+''' @param minS Minimum supported pixel height for face 0.
+''' @param maxS Maximum supported pixel height for face 0.
+''' @param maxIdx Highest valid 0-based face index.
+''' @param isScalable _TRUE for outline/scalable fonts.
+SUB __Ed_BeginOpenFont (filePath AS STRING, minS AS LONG, maxS AS LONG, maxIdx AS LONG, isScalable AS _BYTE)
     SHARED __Ed_State AS Editor_State
 
-    DIM AS LONG minS, maxS
-    IF NOT BitmapFont_ProbeFontSizes(filePath, 0, minS, maxS) THEN
-        _MESSAGEBOX EDITOR_APP_NAME, "No supported sizes found via _LOADFONT for:" + _CHR_CR + Pathname_GetFileName(filePath), "error"
+    IF NOT isScalable _ANDALSO (minS > EDITOR_GLYPH_H_MAX _ORELSE maxS < EDITOR_GLYPH_H_MIN) THEN
+        _MESSAGEBOX EDITOR_APP_NAME, "Font size range " + _TRIM$(STR$(minS)) + ".." + _TRIM$(STR$(maxS)) + " px is outside the editor range (height 4..64).", "error"
         EXIT SUB
     END IF
 
     __Ed_State.impPath = filePath
     __Ed_State.lfMinSize = minS
     __Ed_State.lfMaxSize = maxS
+    __Ed_State.lfMaxIndex = maxIdx
     __Ed_State.lfOpts.fontIndex = 0
     __Ed_State.lfOpts.threshold = BITMAPFONT_DEFAULT_THRESHOLD
     __Ed_State.lfOpts.clipToAscender = _FALSE
 
-    DIM ext AS STRING: ext = LCASE$(Pathname_GetFileExtension(filePath))
-    IF ext = ".ttf" _ORELSE ext = ".ttc" _ORELSE ext = ".otf" _ORELSE ext = ".otc" THEN
+    IF isScalable THEN
         __Ed_State.lfOpts.requestedHeight = 16
     ELSE
-        IF minS > EDITOR_GLYPH_H_MAX _ORELSE maxS < EDITOR_GLYPH_H_MIN THEN
-            _MESSAGEBOX EDITOR_APP_NAME, "Font size range " + _TRIM$(STR$(minS)) + ".." + _TRIM$(STR$(maxS)) + " px is outside the editor range (height 4..64).", "error"
-            EXIT SUB
-        END IF
         __Ed_State.lfOpts.requestedHeight = _CLAMP(minS, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX)
     END IF
 
     __Ed_State.lfNeedsRefresh = _TRUE
-    __Ed_State.modalId = EDITOR_MODAL_IMPORT_FONT
+    __Ed_State.modalId = EDITOR_MODAL_OPEN_FONT
 END SUB
 
-''' @brief Saves the active font as PSF1, invoking the explicit conversion modal when non-conforming.
-''' @param forceSaveAs _TRUE to always show the Save File dialog.
-SUB __Ed_SavePSF1 (forceSaveAs AS _BYTE)
+''' @brief Maps a lowercase image extension (with leading dot) to an atlas format index (1..6), or 0 if not lossless.
+''' @param ext Lowercase file extension including leading dot.
+''' @return 1=PNG, 2=BMP, 3=GIF, 4=QOI, 5=TGA, 6=WEBP, or 0 if unsupported/lossy.
+FUNCTION __Ed_ExtToAtlasFmtIdx (ext AS STRING) AS LONG
+    SELECT CASE LCASE$(ext)
+        CASE ".png": __Ed_ExtToAtlasFmtIdx = 1
+        CASE ".bmp": __Ed_ExtToAtlasFmtIdx = 2
+        CASE ".gif": __Ed_ExtToAtlasFmtIdx = 3
+        CASE ".qoi": __Ed_ExtToAtlasFmtIdx = 4
+        CASE ".tga": __Ed_ExtToAtlasFmtIdx = 5
+        CASE ".webp": __Ed_ExtToAtlasFmtIdx = 6
+    END SELECT
+END FUNCTION
+
+''' @brief Saves directly in place when the current file format is lossless, otherwise routes to Save As...
+SUB __Ed_Save ()
     SHARED __Ed_State AS Editor_State
 
     IF NOT __Ed_State.activeFont.isValid THEN EXIT SUB
 
-    DIM targetPath AS STRING: targetPath = __Ed_State.fontPath
-    IF forceSaveAs _ORELSE LEN(targetPath) = 0 _ORELSE LCASE$(Pathname_GetFileExtension(targetPath)) <> ".psf" THEN
-        targetPath = _SAVEFILEDIALOG$(EDITOR_APP_NAME + ": Save PSF1", targetPath, "*.psf|*.PSF", "PSF1 Font Files")
-        IF LEN(targetPath) = 0 THEN EXIT SUB
-        IF LCASE$(Pathname_GetFileExtension(targetPath)) <> ".psf" THEN targetPath = targetPath + ".psf"
+    IF LEN(__Ed_State.fontPath) = 0 _ORELSE __Ed_State.saveFormat = EDITOR_SAVE_NONE THEN
+        __Ed_SaveAs
+        EXIT SUB
     END IF
 
-    ' Require explicit conversion dialog when font dimensions are not valid for PSF1
+    SELECT CASE __Ed_State.saveFormat
+        CASE EDITOR_SAVE_PSF1
+            IF __Ed_State.activeFont.glyphW = BITMAPFONT_PSF1_WIDTH _ANDALSO __Ed_State.activeFont.glyphH >= BITMAPFONT_PSF1_HEIGHT_MIN _ANDALSO __Ed_State.activeFont.glyphH <= BITMAPFONT_PSF1_HEIGHT_MAX _ANDALSO __Ed_State.activeFont.meta.isPSF1Mode0 THEN
+                __Ed_SavePSF1Path __Ed_State.fontPath
+            ELSE
+                __Ed_SaveAs
+            END IF
+        CASE EDITOR_SAVE_BDF
+            __Ed_SaveBDFPath __Ed_State.fontPath
+        CASE EDITOR_SAVE_ATLAS
+            DIM bgCol AS _UNSIGNED LONG
+            IF __Ed_State.saveAtlasTransparent _ANDALSO __Ed_State.saveAtlasFmt <> "BMP" THEN
+                bgCol = &H00000000~&
+            ELSE
+                bgCol = &HFF000000~&
+            END IF
+            IF BitmapFont_SaveAtlasImage(__Ed_State.activeFont, __Ed_State.fontPath, __Ed_State.saveAtlasFmt, __Ed_State.saveAtlasCols, &HFFFFFFFF~&, bgCol, __Ed_State.saveAtlasScale, _TRUE) THEN
+                __Ed_State.isDirty = _FALSE
+                __Ed_State.statusText = "Saved " + __Ed_State.saveAtlasFmt + " atlas: " + Pathname_GetFileName(__Ed_State.fontPath)
+                __Ed_UpdateWindowTitle
+            ELSE
+                __Ed_State.statusText = "Save failed: " + BitmapFont_GetErrorText(__Ed_State.activeFont.lastError)
+                _MESSAGEBOX EDITOR_APP_NAME, "Failed to save atlas:" + _CHR_CR + BitmapFont_GetErrorText(__Ed_State.activeFont.lastError), "error"
+            END IF
+        CASE ELSE
+            __Ed_SaveAs
+    END SELECT
+END SUB
+
+''' @brief Prompts for a destination file path and dispatches to PSF1, BDF 2.1, or lossless atlas saving by extension.
+SUB __Ed_SaveAs ()
+    SHARED __Ed_State AS Editor_State
+
+    IF NOT __Ed_State.activeFont.isValid THEN EXIT SUB
+
+    DIM targetPath AS STRING: targetPath = _SAVEFILEDIALOG$(EDITOR_APP_NAME + ": Save Font As", __Ed_State.fontPath, __APP_SAVE_FILTER, "Font & Lossless Image Files")
+    IF LEN(targetPath) = 0 THEN EXIT SUB
+
+    DIM ext AS STRING: ext = LCASE$(Pathname_GetFileExtension(targetPath))
+    IF LEN(ext) = 0 THEN
+        targetPath = targetPath + ".psf"
+        ext = ".psf"
+    END IF
+
+    SELECT CASE ext
+        CASE ".psf"
+            __Ed_SavePSF1Path targetPath
+        CASE ".bdf"
+            __Ed_SaveBDFPath targetPath
+        CASE ELSE
+            DIM fmtIdx AS LONG: fmtIdx = __Ed_ExtToAtlasFmtIdx(ext)
+            IF fmtIdx > 0 THEN
+                __Ed_State.expPendingPath = targetPath
+                __Ed_State.expFmtIdx = fmtIdx
+                IF __Ed_State.saveFormat = EDITOR_SAVE_ATLAS _ANDALSO __Ed_State.saveAtlasCols > 0 THEN
+                    __Ed_State.expCols = __Ed_State.saveAtlasCols
+                    __Ed_State.expScale = _MAX(1, __Ed_State.saveAtlasScale)
+                    __Ed_State.expTransparent = __Ed_State.saveAtlasTransparent
+                END IF
+                IF fmtIdx = 2 THEN __Ed_State.expTransparent = _FALSE
+                __Ed_State.modalId = EDITOR_MODAL_SAVE_ATLAS
+            ELSE
+                _MESSAGEBOX EDITOR_APP_NAME, "Unsupported save format: " + ext + _CHR_CR + "Use .psf, .bdf, .png, .bmp, .gif, .qoi, .tga, or .webp.", "error"
+            END IF
+    END SELECT
+END SUB
+
+''' @brief Saves the active font as PSF1 to targetPath, opening the conversion modal when non-conforming.
+''' @param targetPath Destination .psf file path.
+SUB __Ed_SavePSF1Path (targetPath AS STRING)
+    SHARED __Ed_State AS Editor_State
+
     IF __Ed_State.activeFont.glyphW <> BITMAPFONT_PSF1_WIDTH _ORELSE __Ed_State.activeFont.glyphH < BITMAPFONT_PSF1_HEIGHT_MIN _ORELSE __Ed_State.activeFont.glyphH > BITMAPFONT_PSF1_HEIGHT_MAX THEN
         __Ed_State.psfPendingPath = targetPath
         __Ed_State.psfTargetH = _CLAMP(__Ed_State.activeFont.glyphH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX)
         __Ed_State.psfNeedsRefresh = _TRUE
-        __Ed_State.modalId = EDITOR_MODAL_EXPORT_PSF1
+        __Ed_State.modalId = EDITOR_MODAL_SAVE_PSF1
         EXIT SUB
     END IF
 
     IF BitmapFont_SavePSF1(__Ed_State.activeFont, targetPath, _TRUE) THEN
         __Ed_State.fontPath = targetPath
+        __Ed_State.saveFormat = EDITOR_SAVE_PSF1
+        __Ed_State.activeFont.meta.isPSF1Mode0 = _TRUE
         __Ed_State.isDirty = _FALSE
         __Ed_State.statusText = "Saved PSF1: " + Pathname_GetFileName(targetPath)
         __Ed_UpdateWindowTitle
     ELSE
         __Ed_State.statusText = "Save failed: " + BitmapFont_GetErrorText(__Ed_State.activeFont.lastError)
         _MESSAGEBOX EDITOR_APP_NAME, "Failed to save PSF1:" + _CHR_CR + BitmapFont_GetErrorText(__Ed_State.activeFont.lastError), "error"
+    END IF
+END SUB
+
+''' @brief Saves the active font in BDF 2.1 format (CP437-mapped) to targetPath.
+''' @param targetPath Destination .bdf file path.
+SUB __Ed_SaveBDFPath (targetPath AS STRING)
+    SHARED __Ed_State AS Editor_State
+
+    IF BitmapFont_SaveBDF(__Ed_State.activeFont, targetPath, _STR_EMPTY, _TRUE) THEN
+        __Ed_State.fontPath = targetPath
+        __Ed_State.saveFormat = EDITOR_SAVE_BDF
+        __Ed_State.isDirty = _FALSE
+        __Ed_State.statusText = "Saved BDF: " + Pathname_GetFileName(targetPath)
+        __Ed_UpdateWindowTitle
+    ELSE
+        __Ed_State.statusText = "Save failed: " + BitmapFont_GetErrorText(__Ed_State.activeFont.lastError)
+        _MESSAGEBOX EDITOR_APP_NAME, "Failed to save BDF:" + _CHR_CR + BitmapFont_GetErrorText(__Ed_State.activeFont.lastError), "error"
     END IF
 END SUB
 
@@ -474,6 +657,7 @@ SUB __Ed_HandleModalConfirm (confirmCode AS _BYTE)
                     NEXT g
                 END IF
                 __Ed_State.fontPath = _STR_EMPTY
+                __Ed_State.saveFormat = EDITOR_SAVE_NONE
                 __Ed_State.isDirty = _TRUE
                 __Ed_State.cursorX = 0
                 __Ed_State.cursorY = 0
@@ -483,38 +667,49 @@ SUB __Ed_HandleModalConfirm (confirmCode AS _BYTE)
             END IF
             __Ed_State.modalId = EDITOR_MODAL_NONE
 
-        CASE EDITOR_MODAL_IMPORT_ATLAS
+        CASE EDITOR_MODAL_OPEN_ATLAS
             IF __Ed_State.impLastOk _ANDALSO __Ed_ConfirmDiscardOrQuit THEN
                 BitmapFont_Clone __Ed_State.previewFont, __Ed_State.activeFont
-                __Ed_State.fontPath = _STR_EMPTY
-                __Ed_State.isDirty = _TRUE
+                __Ed_State.fontPath = __Ed_State.impPath
+                __Ed_State.isDirty = _FALSE
+                DIM atlasExtIdx AS LONG: atlasExtIdx = __Ed_ExtToAtlasFmtIdx(Pathname_GetFileExtension(__Ed_State.impPath))
+                IF atlasExtIdx > 0 THEN
+                    __Ed_State.saveFormat = EDITOR_SAVE_ATLAS
+                    __Ed_State.saveAtlasFmt = EditorUI_GetAtlasFormatName(atlasExtIdx)
+                    __Ed_State.saveAtlasCols = __Ed_State.previewFont.meta.detectedCols
+                    __Ed_State.saveAtlasScale = 1
+                    __Ed_State.saveAtlasTransparent = (atlasExtIdx <> 2 _ANDALSO __Ed_State.previewFont.meta.detectedBgColor = &H00000000~&)
+                ELSE
+                    __Ed_State.saveFormat = EDITOR_SAVE_NONE
+                END IF
                 __Ed_State.cursorX = 0
                 __Ed_State.cursorY = 0
-                __Ed_State.statusText = "Imported atlas: " + Pathname_GetFileName(__Ed_State.impPath)
+                __Ed_State.statusText = "Opened atlas: " + Pathname_GetFileName(__Ed_State.impPath)
                 __Ed_ResetUndo
                 __Ed_UpdateWindowTitle
             END IF
             __Ed_State.modalId = EDITOR_MODAL_NONE
 
-        CASE EDITOR_MODAL_IMPORT_FONT
+        CASE EDITOR_MODAL_OPEN_FONT
             IF __Ed_State.lfLastOk _ANDALSO __Ed_ConfirmDiscardOrQuit THEN
                 BitmapFont_Clone __Ed_State.previewFont, __Ed_State.activeFont
-                __Ed_State.fontPath = _STR_EMPTY
-                __Ed_State.isDirty = _TRUE
+                __Ed_State.fontPath = __Ed_State.impPath
+                __Ed_State.saveFormat = EDITOR_SAVE_NONE
+                __Ed_State.isDirty = _FALSE
                 __Ed_State.cursorX = 0
                 __Ed_State.cursorY = 0
-                __Ed_State.statusText = "Imported font: " + Pathname_GetFileName(__Ed_State.impPath)
+                __Ed_State.statusText = "Opened font: " + Pathname_GetFileName(__Ed_State.impPath)
                 __Ed_ResetUndo
                 __Ed_UpdateWindowTitle
             END IF
             __Ed_State.modalId = EDITOR_MODAL_NONE
 
-        CASE EDITOR_MODAL_EXPORT_PSF1
+        CASE EDITOR_MODAL_SAVE_PSF1
             IF LEN(__Ed_State.psfPendingPath) > 0 THEN
                 IF BitmapFont_SavePSF1(__Ed_State.previewFont, __Ed_State.psfPendingPath, _TRUE) THEN
-                    __Ed_State.statusText = "Exported converted PSF1: " + Pathname_GetFileName(__Ed_State.psfPendingPath)
+                    __Ed_State.statusText = "Saved converted PSF1: " + Pathname_GetFileName(__Ed_State.psfPendingPath)
                 ELSE
-                    _MESSAGEBOX EDITOR_APP_NAME, "Failed to export PSF1:" + _CHR_CR + BitmapFont_GetErrorText(__Ed_State.previewFont.lastError), "error"
+                    _MESSAGEBOX EDITOR_APP_NAME, "Failed to save PSF1:" + _CHR_CR + BitmapFont_GetErrorText(__Ed_State.previewFont.lastError), "error"
                 END IF
             ELSE
                 BitmapFont_Clone __Ed_State.previewFont, __Ed_State.activeFont
@@ -527,19 +722,26 @@ SUB __Ed_HandleModalConfirm (confirmCode AS _BYTE)
             END IF
             __Ed_State.modalId = EDITOR_MODAL_NONE
 
-        CASE EDITOR_MODAL_EXPORT_ATLAS
-            DIM fmtName AS STRING: fmtName = EditorUI_GetExportFormatName(__Ed_State.expFmtIdx)
-            DIM extStr AS STRING: extStr = "." + LCASE$(fmtName)
-            DIM savePath AS STRING: savePath = _SAVEFILEDIALOG$(EDITOR_APP_NAME + ": Export " + fmtName, , "*" + extStr, fmtName + " Image")
-            IF LEN(savePath) > 0 THEN
-                IF LCASE$(Pathname_GetFileExtension(savePath)) <> extStr THEN savePath = savePath + extStr
-                DIM bgCol AS _UNSIGNED LONG
-                IF __Ed_State.expTransparent THEN bgCol = &H00000000~& ELSE bgCol = &HFF000000~&
-                IF BitmapFont_SaveAtlasImage(__Ed_State.activeFont, savePath, fmtName, __Ed_State.expCols, &HFFFFFFFF~&, bgCol, __Ed_State.expScale, _TRUE) THEN
-                    __Ed_State.statusText = "Exported " + fmtName + " atlas: " + Pathname_GetFileName(savePath)
-                ELSE
-                    _MESSAGEBOX EDITOR_APP_NAME, "Failed to export atlas:" + _CHR_CR + BitmapFont_GetErrorText(__Ed_State.activeFont.lastError), "error"
-                END IF
+        CASE EDITOR_MODAL_SAVE_ATLAS
+            DIM fmtName AS STRING: fmtName = EditorUI_GetAtlasFormatName(__Ed_State.expFmtIdx)
+            DIM bgCol AS _UNSIGNED LONG
+            IF __Ed_State.expTransparent _ANDALSO __Ed_State.expFmtIdx <> 2 THEN
+                bgCol = &H00000000~&
+            ELSE
+                bgCol = &HFF000000~&
+            END IF
+            IF BitmapFont_SaveAtlasImage(__Ed_State.activeFont, __Ed_State.expPendingPath, fmtName, __Ed_State.expCols, &HFFFFFFFF~&, bgCol, __Ed_State.expScale, _TRUE) THEN
+                __Ed_State.fontPath = __Ed_State.expPendingPath
+                __Ed_State.saveFormat = EDITOR_SAVE_ATLAS
+                __Ed_State.saveAtlasFmt = fmtName
+                __Ed_State.saveAtlasCols = __Ed_State.expCols
+                __Ed_State.saveAtlasScale = __Ed_State.expScale
+                __Ed_State.saveAtlasTransparent = __Ed_State.expTransparent
+                __Ed_State.isDirty = _FALSE
+                __Ed_State.statusText = "Saved " + fmtName + " atlas: " + Pathname_GetFileName(__Ed_State.expPendingPath)
+                __Ed_UpdateWindowTitle
+            ELSE
+                _MESSAGEBOX EDITOR_APP_NAME, "Failed to save atlas:" + _CHR_CR + BitmapFont_GetErrorText(__Ed_State.activeFont.lastError), "error"
             END IF
             __Ed_State.modalId = EDITOR_MODAL_NONE
 
@@ -552,7 +754,7 @@ SUB __Ed_HandleModalConfirm (confirmCode AS _BYTE)
     END SELECT
 END SUB
 
-''' @brief Scans fonts/ recursively once when opening the Font Browser modal.
+''' @brief Scans fonts/ recursively once when opening the Font Browser modal (all files included).
 SUB __Ed_OpenBrowser ()
     SHARED __Ed_State AS Editor_State
     SHARED __Ed_BrowserFiles() AS STRING
@@ -560,7 +762,7 @@ SUB __Ed_OpenBrowser ()
     IF NOT __Ed_State.browserScanned THEN
         IF _DIREXISTS("fonts") THEN
             REDIM __Ed_BrowserFiles(1 TO 1) AS STRING
-            __Ed_State.browserCount = Pathname_BuildFileList("fonts", __APP_BROWSER_EXTS, __Ed_BrowserFiles())
+            __Ed_State.browserCount = Pathname_BuildFileList("fonts", _STR_EMPTY, __Ed_BrowserFiles())
             __Ed_State.browserSel = _IIF(__Ed_State.browserCount > 0, 1, 0)
             __Ed_State.browserScroll = 1
             __Ed_State.browserHScroll = 1
@@ -582,17 +784,14 @@ FUNCTION __Ed_PollShortcuts () AS LONG
     IF TUI_Shortcut(ASC_UPPER_N, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_NEW: EXIT FUNCTION
     IF TUI_Shortcut(ASC_UPPER_O, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_OPEN: EXIT FUNCTION
     IF TUI_Shortcut(ASC_UPPER_B, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_BROWSE: EXIT FUNCTION
-    IF TUI_Shortcut(ASC_UPPER_I, TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_IMPORT_FONT: EXIT FUNCTION
-    IF TUI_Shortcut(ASC_UPPER_I, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_IMPORT_ATLAS: EXIT FUNCTION
     IF TUI_Shortcut(ASC_UPPER_Q, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_QUIT: EXIT FUNCTION
     IF TUI_Shortcut(TUI_KEY_F1, TUI_MOD_NONE) THEN __Ed_PollShortcuts = EDITOR_ACT_ABOUT: EXIT FUNCTION
 
     IF NOT __Ed_State.activeFont.isValid THEN EXIT FUNCTION
 
     ' Font-active standard shortcuts
-    IF TUI_Shortcut(ASC_UPPER_S, TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_SAVE_PSF1_AS: EXIT FUNCTION
-    IF TUI_Shortcut(ASC_UPPER_S, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_SAVE_PSF1: EXIT FUNCTION
-    IF TUI_Shortcut(ASC_UPPER_E, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_EXPORT_ATLAS: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_S, TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_SAVE_AS: EXIT FUNCTION
+    IF TUI_Shortcut(ASC_UPPER_S, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_SAVE: EXIT FUNCTION
     IF TUI_Shortcut(ASC_UPPER_R, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_RESIZE_CANVAS: EXIT FUNCTION
     IF TUI_Shortcut(ASC_UPPER_Z, TUI_MOD_CTRL OR TUI_MOD_SHIFT) THEN __Ed_PollShortcuts = EDITOR_ACT_REDO: EXIT FUNCTION
     IF TUI_Shortcut(ASC_UPPER_Z, TUI_MOD_CTRL) THEN __Ed_PollShortcuts = EDITOR_ACT_UNDO: EXIT FUNCTION
@@ -652,7 +851,7 @@ END FUNCTION
 ''' @return _TRUE when the action invokes _OPENFILEDIALOG$, _SAVEFILEDIALOG$, or _MESSAGEBOX.
 FUNCTION __Ed_IsBlockingAction (actionCode AS LONG) AS _BYTE
     SELECT CASE actionCode
-        CASE EDITOR_ACT_OPEN, EDITOR_ACT_IMPORT_ATLAS, EDITOR_ACT_IMPORT_FONT, EDITOR_ACT_SAVE_PSF1, EDITOR_ACT_SAVE_PSF1_AS, EDITOR_ACT_QUIT
+        CASE EDITOR_ACT_OPEN, EDITOR_ACT_SAVE, EDITOR_ACT_SAVE_AS, EDITOR_ACT_QUIT
             __Ed_IsBlockingAction = _TRUE
     END SELECT
 END FUNCTION
@@ -668,31 +867,20 @@ SUB __Ed_ExecuteAction (actionCode AS LONG, shouldQuit AS _BYTE)
 
     SELECT CASE actionCode
         CASE EDITOR_ACT_OPEN
-            picked = _OPENFILEDIALOG$(EDITOR_APP_NAME + ": Open Font")
+            picked = _OPENFILEDIALOG$(EDITOR_APP_NAME + ": Open", , __APP_OPEN_FILTER, "Supported Fonts & Images")
             IF LEN(picked) > 0 THEN __Ed_OpenPathInteractive picked
 
         CASE EDITOR_ACT_NEW
             __Ed_State.modalId = EDITOR_MODAL_NEW
 
-        CASE EDITOR_ACT_IMPORT_ATLAS
-            picked = _OPENFILEDIALOG$(EDITOR_APP_NAME + ": Import Atlas Image", , "*.png|*.bmp|*.gif|*.qoi|*.tga|*.webp", "Image Files")
-            IF LEN(picked) > 0 THEN __Ed_BeginImportAtlas picked
-
-        CASE EDITOR_ACT_IMPORT_FONT
-            picked = _OPENFILEDIALOG$(EDITOR_APP_NAME + ": Import System Font", , "*.psf|*.psfu|*.bdf|*.pcf|*.ttf|*.ttc|*.otf|*.otc|*.fnt|*.fon", "Font Files")
-            IF LEN(picked) > 0 THEN __Ed_BeginImportLoadFont picked
-
         CASE EDITOR_ACT_BROWSE
             __Ed_OpenBrowser
 
-        CASE EDITOR_ACT_SAVE_PSF1
-            __Ed_SavePSF1 _FALSE
+        CASE EDITOR_ACT_SAVE
+            __Ed_Save
 
-        CASE EDITOR_ACT_SAVE_PSF1_AS
-            __Ed_SavePSF1 _TRUE
-
-        CASE EDITOR_ACT_EXPORT_ATLAS
-            IF __Ed_State.activeFont.isValid THEN __Ed_State.modalId = EDITOR_MODAL_EXPORT_ATLAS
+        CASE EDITOR_ACT_SAVE_AS
+            __Ed_SaveAs
 
         CASE EDITOR_ACT_PREVIEW
             IF __Ed_State.activeFont.isValid THEN __Ed_State.modalId = EDITOR_MODAL_PREVIEW
@@ -705,7 +893,7 @@ SUB __Ed_ExecuteAction (actionCode AS LONG, shouldQuit AS _BYTE)
                 __Ed_State.psfPendingPath = _STR_EMPTY
                 __Ed_State.psfTargetH = _CLAMP(__Ed_State.activeFont.glyphH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX)
                 __Ed_State.psfNeedsRefresh = _TRUE
-                __Ed_State.modalId = EDITOR_MODAL_EXPORT_PSF1
+                __Ed_State.modalId = EDITOR_MODAL_SAVE_PSF1
             END IF
 
         CASE EDITOR_ACT_QUIT

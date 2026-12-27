@@ -19,11 +19,14 @@ Test_GlyphTransformsAndLines
 Test_ResizeCanvasAndResample
 Test_RawImportAndRejection
 Test_PSF1EncodeAndSave
+Test_BDFEncodeAndSave
 Test_BuiltinGlyph
 Test_SoftwareAtlasAndDirtyUpdate
 Test_RenderAndScaling
 Test_LoadFontAndProbing
 Test_AtlasImports
+Test_AtlasScalers
+Test_PSFHeaderInspection
 Test_AutoLoadAndLosslessExport
 Test_StressLoadCloneFree
 
@@ -590,6 +593,17 @@ SUB Test_AutoLoadAndLosslessExport ()
     TEST_CHECK BitmapFont_Load(fontA, "../fonts/8x16/16.F16.psf", 0), "auto-load psf"
     TEST_CHECK fontA.meta.sourceFormat = BITMAPFONT_SRC_LOADFONT, "auto-load psf format"
 
+    ' Unknown extension routes straight to raw VGA ROM loader
+    DIM rawBuf AS STRING: rawBuf = _READFILE$("../fonts/raw/A1.fnt")
+    _WRITEFILE "_tmp_unknown_rom.xyz", rawBuf
+    TEST_CHECK BitmapFont_Load(fontA, "_tmp_unknown_rom.xyz", 0), "unknown extension loads as raw"
+    TEST_CHECK fontA.meta.sourceFormat = BITMAPFONT_SRC_RAW, "unknown ext source is RAW"
+    IF _FILEEXISTS("_tmp_unknown_rom.xyz") THEN KILL "_tmp_unknown_rom.xyz"
+
+    _WRITEFILE "_tmp_bad_rom.xyz", "not a valid rom font"
+    TEST_CHECK_FALSE BitmapFont_Load(fontA, "_tmp_bad_rom.xyz", 0), "invalid unknown extension rejected"
+    IF _FILEEXISTS("_tmp_bad_rom.xyz") THEN KILL "_tmp_bad_rom.xyz"
+
     TEST_REQUIRE BitmapFont_LoadRaw(fontA, "../fonts/raw/A1.fnt"), "load A1.fnt for export"
 
     ' Reject lossy / mismatch extensions
@@ -628,6 +642,130 @@ SUB Test_AutoLoadAndLosslessExport ()
 
     BitmapFont_Free fontA
     BitmapFont_Free fontB
+    TEST_CASE_END
+END SUB
+
+''' @brief Verifies BDF 2.1 encoding, CP437-to-Unicode round-trip via _LOADFONT, non-8-wide support, and overwrite refusal.
+SUB Test_BDFEncodeAndSave ()
+    TEST_CASE_BEGIN "BDF 2.1 encode, save, and CP437 round-trip"
+
+    DIM fontA AS BitmapFont
+    DIM fontB AS BitmapFont
+    DIM buf AS STRING
+    DIM tmpBDF AS STRING: tmpBDF = "_tmp_test_out.bdf"
+    IF _FILEEXISTS(tmpBDF) THEN KILL tmpBDF
+
+    TEST_REQUIRE BitmapFont_LoadRaw(fontA, "../fonts/raw/A1.fnt"), "load A1.fnt"
+    IF TEST_ABORTED THEN
+        BitmapFont_Free fontA
+        TEST_CASE_END
+        EXIT SUB
+    END IF
+
+    TEST_REQUIRE BitmapFont_EncodeBDF(fontA, "Test Font-A1", buf), "encode BDF"
+    TEST_CHECK LEFT$(buf, 13) = "STARTFONT 2.1", "BDF header version"
+    TEST_CHECK INSTR(buf, "FONT -VGAFontEditor-Test_Font_A1-") > 0, "sanitized XLFD name"
+    TEST_CHECK INSTR(buf, "FONTBOUNDINGBOX 8 16 0 -4") > 0, "FONTBOUNDINGBOX 8 16"
+    TEST_CHECK INSTR(buf, "CHARS 256") > 0, "CHARS 256"
+    TEST_CHECK INSTR(buf, "ENCODING " + _TRIM$(STR$(_MAPUNICODE(128)))) > 0, "CP437 slot 128 mapped to Unicode"
+    TEST_CHECK INSTR(buf, "ENCODING " + _TRIM$(STR$(_MAPUNICODE(219)))) > 0, "CP437 slot 219 mapped to Unicode"
+    TEST_CHECK INSTR(buf, "ENDFONT") > 0, "ENDFONT trailer"
+
+    TEST_REQUIRE BitmapFont_SaveBDF(fontA, tmpBDF, "", _FALSE), "save new BDF"
+    TEST_CHECK_FALSE BitmapFont_SaveBDF(fontA, tmpBDF, "", _FALSE), "refuse overwrite BDF"
+    TEST_CHECK fontA.lastError = BITMAPFONT_ERR_FILE_EXISTS, "BDF overwrite error code"
+    TEST_CHECK BitmapFont_SaveBDF(fontA, tmpBDF, "A1Font", _TRUE), "allow explicit BDF overwrite"
+
+    ' Round-trip through QB64-PE _LOADFONT and verify ASCII + extended CP437 glyphs match
+    DIM lfOpts AS BitmapFont_LoadFontOptions
+    lfOpts.requestedHeight = 16
+    lfOpts.threshold = 128
+    TEST_REQUIRE BitmapFont_ImportLoadFont(fontB, tmpBDF, lfOpts), "reload BDF via _LOADFONT"
+    TEST_CHECK fontB.glyphW = 8 _ANDALSO fontB.glyphH = 16, "reloaded BDF dims 8x16"
+    TEST_CHECK BitmapFont_GetGlyphBitmap(fontB, 65) = BitmapFont_GetGlyphBitmap(fontA, 65), "BDF round-trip glyph A exact"
+    TEST_CHECK BitmapFont_GetGlyphBitmap(fontB, 128) = BitmapFont_GetGlyphBitmap(fontA, 128), "BDF round-trip glyph 128 exact"
+    TEST_CHECK BitmapFont_GetGlyphBitmap(fontB, 219) = BitmapFont_GetGlyphBitmap(fontA, 219), "BDF round-trip glyph 219 exact"
+    TEST_CHECK BitmapFont_GetGlyphBitmap(fontB, 1) = BitmapFont_GetGlyphBitmap(fontA, 1), "BDF round-trip glyph 1 exact"
+
+    ' Non-8-wide font (12x20) encodes with 4-hex-digit (2-byte) rows cleanly
+    TEST_REQUIRE BitmapFont_Create(fontA, 12, 20), "create 12x20"
+    BitmapFont_SetGlyphPixel fontA, 65, 0, 0, _TRUE
+    BitmapFont_SetGlyphPixel fontA, 65, 11, 19, _TRUE
+    TEST_REQUIRE BitmapFont_EncodeBDF(fontA, "Wide12x20", buf), "encode 12x20 BDF"
+    TEST_CHECK INSTR(buf, "FONTBOUNDINGBOX 12 20 0 -5") > 0, "12x20 FONTBOUNDINGBOX"
+    TEST_CHECK INSTR(buf, "8000") > 0 _ANDALSO INSTR(buf, "0010") > 0, "12x20 MSB-first 2-byte hex rows"
+
+    IF _FILEEXISTS(tmpBDF) THEN KILL tmpBDF
+    BitmapFont_Free fontA
+    BitmapFont_Free fontB
+    TEST_CASE_END
+END SUB
+
+''' @brief Verifies BitmapFont_GetScalerName and _LOADIMAGE load-time pixel scalers on atlases.
+SUB Test_AtlasScalers ()
+    TEST_CASE_BEGIN "Built-in _LOADIMAGE atlas scalers"
+
+    TEST_CHECK LEN(BitmapFont_GetScalerName(BITMAPFONT_SCALER_NONE)) = 0, "NONE scaler name empty"
+    TEST_CHECK BitmapFont_GetScalerName(BITMAPFONT_SCALER_SXBR2) = "SXBR2", "SXBR2 name"
+    TEST_CHECK BitmapFont_GetScalerName(BITMAPFONT_SCALER_SXBR3) = "SXBR3", "SXBR3 name"
+    TEST_CHECK BitmapFont_GetScalerName(BITMAPFONT_SCALER_SXBR4) = "SXBR4", "SXBR4 name"
+    TEST_CHECK BitmapFont_GetScalerName(BITMAPFONT_SCALER_MMPX2) = "MMPX2", "MMPX2 name"
+    TEST_CHECK BitmapFont_GetScalerName(BITMAPFONT_SCALER_HQ2XA) = "HQ2XA", "HQ2XA name"
+    TEST_CHECK BitmapFont_GetScalerName(BITMAPFONT_SCALER_HQ2XB) = "HQ2XB", "HQ2XB name"
+    TEST_CHECK BitmapFont_GetScalerName(BITMAPFONT_SCALER_HQ3XA) = "HQ3XA", "HQ3XA name"
+    TEST_CHECK BitmapFont_GetScalerName(BITMAPFONT_SCALER_HQ3XB) = "HQ3XB", "HQ3XB name"
+
+    DIM fontA AS BitmapFont
+    DIM opts AS BitmapFont_AtlasOptions
+    opts.bgMode = BITMAPFONT_BG_AUTO
+    opts.threshold = 128
+
+    opts.scaler = BITMAPFONT_SCALER_SXBR2
+    TEST_REQUIRE BitmapFont_ImportAtlas(fontA, "../fonts/atlas/Font8x8.bmp", opts), "Font8x8 SXBR2"
+    TEST_CHECK fontA.glyphW = 16 _ANDALSO fontA.glyphH = 16, "SXBR2 doubled 8x8 -> 16x16"
+
+    opts.scaler = BITMAPFONT_SCALER_HQ3XA
+    TEST_REQUIRE BitmapFont_ImportAtlas(fontA, "../fonts/atlas/Font8x8.bmp", opts), "Font8x8 HQ3XA"
+    TEST_CHECK fontA.glyphW = 24 _ANDALSO fontA.glyphH = 24, "HQ3XA tripled 8x8 -> 24x24"
+
+    BitmapFont_Free fontA
+    TEST_CASE_END
+END SUB
+
+''' @brief Verifies non-invasive PSF1/PSF2 header detection for lossless direct Save eligibility.
+SUB Test_PSFHeaderInspection ()
+    TEST_CASE_BEGIN "PSF1/PSF2 lossless Save header inspection"
+
+    DIM isMode0 AS _BYTE
+    DIM h AS LONG
+    DIM tmpPath AS STRING: tmpPath = "_tmp_psf_hdr.psf"
+    IF _FILEEXISTS(tmpPath) THEN KILL tmpPath
+
+    ' Plain PSF1 mode 0 (256 glyphs, no Unicode table)
+    _WRITEFILE tmpPath, CHR$(&H36) + CHR$(&H04) + CHR$(0) + CHR$(16) + STRING$(256 * 16, 0)
+    TEST_CHECK __BitmapFont_InspectPSFHeader(tmpPath, isMode0, h), "PSF1 mode 0 recognized"
+    TEST_CHECK isMode0, "PSF1 mode 0 eligible for direct Save"
+    TEST_CHECK h = 16, "PSF1 height 16"
+
+    ' PSF1 MODE512
+    _WRITEFILE tmpPath, CHR$(&H36) + CHR$(&H04) + CHR$(1) + CHR$(16) + STRING$(512 * 16, 0)
+    TEST_CHECK __BitmapFont_InspectPSFHeader(tmpPath, isMode0, h), "PSF1 mode 512 recognized"
+    TEST_CHECK_FALSE isMode0, "PSF1 mode 512 rejected for direct Save"
+
+    ' PSF1 MODEHASTAB
+    _WRITEFILE tmpPath, CHR$(&H36) + CHR$(&H04) + CHR$(2) + CHR$(16) + STRING$(256 * 16, 0)
+    TEST_CHECK __BitmapFont_InspectPSFHeader(tmpPath, isMode0, h), "PSF1 unicode table recognized"
+    TEST_CHECK_FALSE isMode0, "PSF1 unicode table rejected for direct Save"
+
+    ' PSF2 header
+    DIM psf2Hdr AS STRING
+    psf2Hdr = CHR$(&H72) + CHR$(&HB5) + CHR$(&H4A) + CHR$(&H86) + MKL$(0) + MKL$(32) + MKL$(0) + MKL$(256) + MKL$(16) + MKL$(16) + MKL$(8)
+    _WRITEFILE tmpPath, psf2Hdr + STRING$(256 * 16, 0)
+    TEST_CHECK __BitmapFont_InspectPSFHeader(tmpPath, isMode0, h), "PSF2 header recognized"
+    TEST_CHECK_FALSE isMode0, "PSF2 rejected for direct PSF1 Save"
+    TEST_CHECK h = 16, "PSF2 height 16"
+
+    IF _FILEEXISTS(tmpPath) THEN KILL tmpPath
     TEST_CASE_END
 END SUB
 
