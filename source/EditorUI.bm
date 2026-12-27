@@ -814,9 +814,9 @@ SUB __EditorUI_ModalNewFont (edState AS Editor_State, outConfirmCode AS _BYTE)
     TUI_ModalBegin
 
     edState.newW = TUI_NumberSpinner(MX + 4, MY + 3, "Glyph &Width :", edState.newW, EDITOR_GLYPH_W_MIN, EDITOR_GLYPH_W_MAX, 1)
-    TUI_SetLastControlHelp "Set new glyph width in pixels (3..32). Mouse wheel or Left/Right adjusts."
+    TUI_SetLastControlHelp "Set glyph width (3..32). Click value to type, scroll wheel, or Left/Right."
     edState.newH = TUI_NumberSpinner(MX + 4, MY + 5, "Glyph &Height:", edState.newH, EDITOR_GLYPH_H_MIN, EDITOR_GLYPH_H_MAX, 1)
-    TUI_SetLastControlHelp "Set new glyph height in pixels (4..64). Mouse wheel or Left/Right adjusts."
+    TUI_SetLastControlHelp "Set glyph height (4..64). Click value to type, scroll wheel, or Left/Right."
 
     TUI_Label MX + 4, MY + 7, 40, "Presets:", TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
     IF TUI_Button(MX + 4, MY + 8, 12, "8x&8") THEN edState.newW = 8: edState.newH = 8

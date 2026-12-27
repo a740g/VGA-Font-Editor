@@ -20,6 +20,7 @@ Test_ContextHelpPriority
 Test_DisabledMenuAndControls
 Test_Accelerators
 Test_InitialAndDisabledFocus
+Test_EditableNumberSpinner
 
 TEST_END_ALL
 
@@ -535,6 +536,272 @@ SUB Test_InitialAndDisabledFocus ()
 
     TUI_SetModalState _FALSE, 0, 0, 0, 0
 
+    _FREEIMAGE surf
+    TEST_CASE_END
+END SUB
+
+''' @brief Verifies editable TUI_NumberSpinner input, replace-on-first-digit, clamping, Escape revert, blur commit, and negatives.
+SUB Test_EditableNumberSpinner ()
+    SHARED __TUI AS __TUI_Context
+    TEST_CASE_BEGIN "Editable TUI_NumberSpinner input and clamping"
+
+    DIM surf AS LONG: surf = _NEWIMAGE(320, 240, 32)
+    TEST_REQUIRE surf < _INVALID_IMAGE, "create surface"
+    IF TEST_ABORTED THEN
+        TEST_CASE_END
+        EXIT SUB
+    END IF
+
+    TUI_SetSurface surf, 16, 0, 0
+    TUI_SetModalState _TRUE, 1, 1, 40, 14
+
+    DIM spW AS LONG: spW = 8
+    DIM spH AS LONG: spH = 16
+    DIM spNeg AS LONG: spNeg = 0
+
+    ' Frame 1: open modal -> Width spinner (ID 1) gets focus
+    TUI_Begin
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1) ' dec=17..19, val=20..24, inc=25..27
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1) ' ID 2
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1) ' ID 3
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK __TUI.focusedId = 1, "initial focus on Width spinner"
+
+    ' Click Width value field -> enters edit mode with select-to-replace
+    TUI_Begin
+    __TUI.mousePressedL = _TRUE
+    __TUI.mouseClickedL = _FALSE
+    Vector2f_Set 21, 3, __TUI.mousePos
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK __TUI.spinnerEditId = 1, "clicking value field starts edit mode"
+    TEST_CHECK __TUI.spinnerEditReplace, "clicking value field arms replace-on-first-digit"
+
+    ' Type '9', '9', Enter -> clamps 99 to maxVal 32
+    TUI_Begin
+    __TUI.mousePressedL = _FALSE
+    Test_SetKey INPUT_KEY_9
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK __TUI.spinnerEditText = "9", "first digit replaces existing value"
+
+    TUI_Begin
+    Test_SetKey INPUT_KEY_9
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK __TUI.spinnerEditText = "99", "second digit appends"
+
+    TUI_Begin
+    Test_SetKey INPUT_KEY_ENTER
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK spW = 32, "Enter commits and clamps 99 to max 32"
+    TEST_CHECK __TUI.spinnerEditId = 0, "Enter exits edit mode"
+
+    ' Direct digit typing while focused (no click) -> type '1', Enter -> clamps 1 to min 3
+    TUI_Begin
+    Test_SetKey INPUT_KEY_1
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK __TUI.spinnerEditId = 1, "digit on focused spinner enters edit mode"
+    TEST_CHECK __TUI.spinnerEditText = "1", "direct digit starts new edit text"
+
+    TUI_Begin
+    Test_SetKey INPUT_KEY_ENTER
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK spW = 3, "Enter commits and clamps 1 to min 3"
+
+    ' Escape reverts uncommitted edit and consumes Escape key
+    TUI_Begin
+    Test_SetKey INPUT_KEY_2
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TUI_Begin
+    Test_SetKey INPUT_KEY_ESCAPE
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK spW = 3, "Escape reverts to original value 3"
+    TEST_CHECK Test_GetKey = 0, "Escape consumed while exiting spinner edit mode"
+
+    ' Clicking outside commits and clamps, and clicking [-] commits before stepping
+    TUI_Begin
+    Test_SetKey INPUT_KEY_9
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TUI_Begin
+    Test_SetKey INPUT_KEY_9
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TUI_Begin
+    __TUI.mouseClickedL = _TRUE
+    __TUI.mousePressedL = _FALSE
+    Vector2f_Set 17, 3, __TUI.mousePos
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK spW = 31, "clicking [-] commits clamped 32 then steps to 31"
+
+    ' Tab commits and clamps while moving focus away
+    TUI_Begin
+    __TUI.mouseClickedL = _FALSE
+    Test_SetKey INPUT_KEY_2
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TUI_Begin
+    ' Simulate TUI_Begin having consumed INPUT_KEY_TAB and advanced focus to Height (ID 2)
+    __TUI.navNext = _TRUE
+    __TUI.focusedId = 2
+    __TUI.hasNavFocus = _TRUE
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK spW = 3, "Tab commits and clamps 2 to min 3"
+    TEST_CHECK __TUI.focusedId = 2, "Tab moves focus to Height spinner"
+
+    ' Clicking outside an editing spinner commits and clamps its pending text
+    TUI_Begin
+    __TUI.focusedId = 1
+    __TUI.hasNavFocus = _TRUE
+    Test_SetKey INPUT_KEY_9
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TUI_Begin
+    Test_SetKey INPUT_KEY_9
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TUI_Begin
+    __TUI.mousePressedL = _TRUE
+    Vector2f_Set 1, 1, __TUI.mousePos
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK spW = 32, "click outside commits and clamps 99 to max 32"
+    TEST_CHECK __TUI.spinnerEditId = 0, "click outside exits spinner edit mode"
+
+    ' External value change (e.g. preset button via Alt+8) discards abandoned edit buffer instead of reverting
+    TUI_Begin
+    __TUI.focusedId = 1
+    Test_SetKey INPUT_KEY_5
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TUI_ClearTextInputFocus
+    spW = 8
+    TUI_Begin
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK spW = 8, "external value change discards abandoned spinner edit buffer"
+
+    ' Negative range spinner accepts '-', clamps '-99' to -20
+    TUI_Begin
+    __TUI.focusedId = 3
+    __TUI.hasNavFocus = _TRUE
+    Test_SetKey INPUT_KEY_MINUS
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TUI_Begin
+    Test_SetKey INPUT_KEY_9
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TUI_Begin
+    Test_SetKey INPUT_KEY_9
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TUI_Begin
+    Test_SetKey INPUT_KEY_ENTER
+    TUI_ModalBegin
+    spW = TUI_NumberSpinner(3, 3, "Glyph &Width :", spW, 3, 32, 1)
+    spH = TUI_NumberSpinner(3, 5, "Glyph &Height:", spH, 4, 64, 1)
+    spNeg = TUI_NumberSpinner(3, 7, "Offset       :", spNeg, -20, 20, 1)
+    TUI_ModalEnd
+    TUI_End
+    TEST_CHECK spNeg = -20, "negative spinner clamps -99 to -20"
+
+    TUI_SetModalState _FALSE, 0, 0, 0, 0
+    Test_SetKey 0
     _FREEIMAGE surf
     TEST_CASE_END
 END SUB

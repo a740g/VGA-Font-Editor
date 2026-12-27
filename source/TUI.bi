@@ -142,6 +142,10 @@ TYPE __TUI_Context
     modalLastWidgetId AS LONG ' Last widget ID registered inside active modal
     textInputActive AS _BYTE ' True when a TUI_TextInput widget is focused this frame
     activeTextInputId AS LONG ' Widget ID of focused text input (0 = none)
+    spinnerEditId AS LONG ' Widget ID of TUI_NumberSpinner currently holding an edit buffer (0 = none)
+    spinnerEditOrigVal AS LONG ' Initial spinner value when editing started (for Escape revert / external change check)
+    spinnerEditReplace AS _BYTE ' True while the spinner's existing value is selected to be replaced on first digit
+    spinnerEditText AS STRING ' Uncommitted text buffer for the active editable TUI_NumberSpinner
     hotMenuIdx AS LONG ' Currently hovered 1-based menu bar item (0 = none)
     menuOpen AS _BYTE ' True when a menu popup is currently open
     prevMenuOpen AS _BYTE ' True if a menu popup was open on the previous frame

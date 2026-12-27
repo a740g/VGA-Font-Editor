@@ -1356,6 +1356,9 @@ SUB TUI_SetModalState (active AS _BYTE, x AS LONG, y AS LONG, w AS LONG, h AS LO
             __TUI.modalNeedsInitFocus = _TRUE
             __TUI.activeTextInputId = 0
             __TUI.textInputActive = _FALSE
+            __TUI.spinnerEditId = 0
+            __TUI.spinnerEditText = _STR_EMPTY
+            __TUI.spinnerEditReplace = _FALSE
         END IF
     ELSE
         Bounds2f_Set 0!, 0!, 0!, 0!, __TUI.modalBounds
@@ -1363,6 +1366,9 @@ SUB TUI_SetModalState (active AS _BYTE, x AS LONG, y AS LONG, w AS LONG, h AS LO
             __TUI.modalNeedsInitFocus = _FALSE
             __TUI.activeTextInputId = 0
             __TUI.textInputActive = _FALSE
+            __TUI.spinnerEditId = 0
+            __TUI.spinnerEditText = _STR_EMPTY
+            __TUI.spinnerEditReplace = _FALSE
         END IF
     END IF
     __TUI.inModal = _FALSE
@@ -3295,7 +3301,41 @@ FUNCTION TUI_Checkbox (x AS LONG, y AS LONG, text AS STRING, isChecked AS _BYTE,
     TUI_Checkbox = toggled
 END FUNCTION
 
-''' @brief Renders a single-line numeric spinner "label [-] value [+]".
+''' @brief Parses a numeric spinner edit buffer using DOUBLE precision to avoid overflow and clamps to minVal..maxVal.
+''' @param editText Raw user-entered integer text.
+''' @param fallbackVal Value returned (clamped) when editText is empty or just "-".
+''' @param minVal Inclusive minimum value.
+''' @param maxVal Inclusive maximum value.
+''' @return Clamped LONG value within minVal..maxVal.
+FUNCTION __TUI_ParseSpinnerValue (editText AS STRING, fallbackVal AS LONG, minVal AS LONG, maxVal AS LONG) AS LONG
+    DIM trimmed AS STRING: trimmed = _TRIM$(editText)
+    IF LEN(trimmed) = 0 _ORELSE trimmed = "-" THEN
+        __TUI_ParseSpinnerValue = _CLAMP(fallbackVal, minVal, maxVal)
+        EXIT FUNCTION
+    END IF
+    DIM parsedD AS DOUBLE: parsedD = VAL(trimmed)
+    IF parsedD < CDBL(minVal) THEN
+        __TUI_ParseSpinnerValue = minVal
+    ELSEIF parsedD > CDBL(maxVal) THEN
+        __TUI_ParseSpinnerValue = maxVal
+    ELSE
+        __TUI_ParseSpinnerValue = CLNG(parsedD)
+    END IF
+END FUNCTION
+
+''' @brief Clears the active numeric spinner edit buffer (and activeTextInputId when owned by ownerId).
+''' @param ownerId Widget ID releasing spinner edit ownership.
+SUB __TUI_ClearSpinnerEdit (ownerId AS LONG)
+    SHARED __TUI AS __TUI_Context
+    IF __TUI.activeTextInputId = ownerId THEN __TUI.activeTextInputId = 0
+    IF __TUI.spinnerEditId = ownerId THEN
+        __TUI.spinnerEditId = 0
+        __TUI.spinnerEditText = _STR_EMPTY
+        __TUI.spinnerEditReplace = _FALSE
+    END IF
+END SUB
+
+''' @brief Renders a single-line numeric spinner "label [-] value [+]" with direct keyboard editing clamped to minVal..maxVal.
 ''' @param x Character column.
 ''' @param y Character row.
 ''' @param label Prefix label (empty string omits label).
@@ -3325,6 +3365,14 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, label AS STRING, curVal AS LON
         __TUI_SetFocus thisId, _TRUE
     END IF
 
+    ' If this spinner had an uncommitted buffer when focus left externally (e.g. Alt+key), commit unless caller changed curVal
+    IF __TUI.spinnerEditId = thisId _ANDALSO __TUI.activeTextInputId <> thisId THEN
+        IF newVal = __TUI.spinnerEditOrigVal THEN
+            newVal = __TUI_ParseSpinnerValue(__TUI.spinnerEditText, __TUI.spinnerEditOrigVal, minVal, maxVal)
+        END IF
+        __TUI_ClearSpinnerEdit thisId
+    END IF
+
     IF LEN(dispLabel) > 0 THEN
         COLOR TUI_THEME_TEXT_FG, TUI_THEME_SURFACE_BG
         __TUI_PrintAt curX, y, dispLabel + " "
@@ -3334,11 +3382,10 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, label AS STRING, curVal AS LON
         curX = curX + LEN(dispLabel) + 1
     END IF
 
+    DIM fieldW AS LONG: fieldW = _MAX(4, _MAX(LEN(_TRIM$(STR$(minVal))), LEN(_TRIM$(STR$(maxVal)))))
     DIM decX AS LONG: decX = curX
     DIM valX AS LONG: valX = decX + 3
-    DIM valText AS STRING: valText = _TRIM$(STR$(newVal))
-    IF LEN(valText) < 4 THEN valText = RIGHT$("    " + valText, 4)
-    DIM incX AS LONG: incX = valX + LEN(valText) + 1
+    DIM incX AS LONG: incX = valX + fieldW + 1
 
     DIM bDec AS Bounds2f, bInc AS Bounds2f, bVal AS Bounds2f
     Bounds2f_Set decX, y, decX + 2.999!, y + 0.999!, bDec
@@ -3353,11 +3400,42 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, label AS STRING, curVal AS LON
         IF hoverDec _ORELSE hoverInc _ORELSE hoverVal THEN __TUI.hotId = thisId
     END IF
 
+    DIM isEditing AS _BYTE: isEditing = (__TUI.spinnerEditId = thisId _ANDALSO __TUI.activeTextInputId = thisId)
+
+    ' Clicking inside the numeric field enters edit mode (select-to-replace); clicking outside or tabbing away commits & clamps
+    IF NOT __TUI_IsInputBlocked THEN
+        IF hoverVal _ANDALSO __TUI.mousePressedL THEN
+            IF NOT isEditing THEN
+                __TUI_SetFocus thisId, _TRUE
+                __TUI.activeTextInputId = thisId
+                __TUI.spinnerEditId = thisId
+                __TUI.spinnerEditOrigVal = newVal
+                __TUI.spinnerEditText = _TRIM$(STR$(newVal))
+                __TUI.spinnerEditReplace = _TRUE
+                isEditing = _TRUE
+            END IF
+        ELSEIF isEditing _ANDALSO ((__TUI.mousePressedL _ANDALSO NOT hoverVal _ANDALSO NOT hoverDec _ANDALSO NOT hoverInc) _ORELSE __TUI.focusedId <> thisId _ORELSE __TUI.navNext _ORELSE __TUI.navPrev) THEN
+            newVal = __TUI_ParseSpinnerValue(__TUI.spinnerEditText, __TUI.spinnerEditOrigVal, minVal, maxVal)
+            __TUI_ClearSpinnerEdit thisId
+            isEditing = _FALSE
+        END IF
+    END IF
+
     IF hoverDec _ANDALSO __TUI.mouseClickedL THEN
+        IF isEditing THEN
+            newVal = __TUI_ParseSpinnerValue(__TUI.spinnerEditText, __TUI.spinnerEditOrigVal, minVal, maxVal)
+            __TUI_ClearSpinnerEdit thisId
+            isEditing = _FALSE
+        END IF
         newVal = _CLAMP(newVal - safeStep, minVal, maxVal)
         __TUI_SetFocus thisId, _FALSE
         TUI_ConsumeClick
     ELSEIF hoverInc _ANDALSO __TUI.mouseClickedL THEN
+        IF isEditing THEN
+            newVal = __TUI_ParseSpinnerValue(__TUI.spinnerEditText, __TUI.spinnerEditOrigVal, minVal, maxVal)
+            __TUI_ClearSpinnerEdit thisId
+            isEditing = _FALSE
+        END IF
         newVal = _CLAMP(newVal + safeStep, minVal, maxVal)
         __TUI_SetFocus thisId, _FALSE
         TUI_ConsumeClick
@@ -3366,29 +3444,127 @@ FUNCTION TUI_NumberSpinner (x AS LONG, y AS LONG, label AS STRING, curVal AS LON
     IF (hoverDec _ORELSE hoverInc _ORELSE hoverVal) _ANDALSO NOT __TUI_IsInputBlocked THEN
         DIM spWheel AS DOUBLE: spWheel = Input_GetMouseScrollWheelValue
         IF spWheel <> 0# THEN
+            IF isEditing THEN
+                newVal = __TUI_ParseSpinnerValue(__TUI.spinnerEditText, __TUI.spinnerEditOrigVal, minVal, maxVal)
+                __TUI_ClearSpinnerEdit thisId
+                isEditing = _FALSE
+            END IF
             newVal = _CLAMP(newVal - SGN(spWheel) * safeStep, minVal, maxVal)
             Input_ConsumeMouseScrollWheel
         END IF
     END IF
 
     DIM isFocused AS _BYTE: isFocused = (__TUI.focusedId = thisId)
-    IF isFocused _ANDALSO __TUI.hasNavFocus _ANDALSO NOT __TUI_IsInputBlocked THEN
-        IF Input_NavLeft THEN
-            newVal = _CLAMP(newVal - safeStep, minVal, maxVal)
-            Input_ConsumeNav
-        ELSEIF Input_NavRight THEN
-            newVal = _CLAMP(newVal + safeStep, minVal, maxVal)
-            Input_ConsumeNav
+    IF NOT __TUI_IsInputBlocked THEN
+        DIM spKey AS LONG: spKey = Input_PeekKeyboardKey
+        DIM plainKey AS _BYTE: plainKey = (NOT (Input_IsAltDown _ANDALSO NOT Input_IsCtrlDown) _ANDALSO NOT (Input_IsCtrlDown _ANDALSO NOT Input_IsAltDown))
+
+        IF isEditing THEN
+            __TUI.textInputActive = _TRUE
+            IF spKey = INPUT_KEY_BACKSPACE THEN
+                IF __TUI.spinnerEditReplace THEN
+                    __TUI.spinnerEditText = _STR_EMPTY
+                    __TUI.spinnerEditReplace = _FALSE
+                ELSEIF LEN(__TUI.spinnerEditText) > 0 THEN
+                    __TUI.spinnerEditText = LEFT$(__TUI.spinnerEditText, LEN(__TUI.spinnerEditText) - 1)
+                END IF
+                Input_ConsumeKeyboardKey
+            ELSEIF spKey = INPUT_KEY_DELETE THEN
+                __TUI.spinnerEditText = _STR_EMPTY
+                __TUI.spinnerEditReplace = _FALSE
+                Input_ConsumeKeyboardKey
+            ELSEIF spKey = INPUT_KEY_ENTER THEN
+                newVal = __TUI_ParseSpinnerValue(__TUI.spinnerEditText, __TUI.spinnerEditOrigVal, minVal, maxVal)
+                __TUI_ClearSpinnerEdit thisId
+                isEditing = _FALSE
+                Input_ConsumeKeyboardKey
+            ELSEIF spKey = INPUT_KEY_ESCAPE THEN
+                newVal = _CLAMP(__TUI.spinnerEditOrigVal, minVal, maxVal)
+                __TUI_ClearSpinnerEdit thisId
+                isEditing = _FALSE
+                Input_ConsumeKeyboardKey
+            ELSEIF plainKey _ANDALSO spKey >= INPUT_KEY_0 _ANDALSO spKey <= INPUT_KEY_9 THEN
+                IF __TUI.spinnerEditReplace THEN
+                    __TUI.spinnerEditText = CHR$(spKey)
+                    __TUI.spinnerEditReplace = _FALSE
+                ELSEIF LEN(__TUI.spinnerEditText) < fieldW THEN
+                    __TUI.spinnerEditText = __TUI.spinnerEditText + CHR$(spKey)
+                END IF
+                Input_ConsumeKeyboardKey
+            ELSEIF plainKey _ANDALSO minVal < 0 _ANDALSO spKey = INPUT_KEY_MINUS THEN
+                IF __TUI.spinnerEditReplace _ORELSE LEN(__TUI.spinnerEditText) = 0 THEN
+                    __TUI.spinnerEditText = "-"
+                    __TUI.spinnerEditReplace = _FALSE
+                END IF
+                Input_ConsumeKeyboardKey
+            END IF
+        ELSEIF isFocused _ANDALSO __TUI.hasNavFocus THEN
+            IF Input_NavLeft THEN
+                newVal = _CLAMP(newVal - safeStep, minVal, maxVal)
+                Input_ConsumeNav
+            ELSEIF Input_NavRight THEN
+                newVal = _CLAMP(newVal + safeStep, minVal, maxVal)
+                Input_ConsumeNav
+            ELSEIF plainKey _ANDALSO ((spKey >= INPUT_KEY_0 _ANDALSO spKey <= INPUT_KEY_9) _ORELSE (minVal < 0 _ANDALSO spKey = INPUT_KEY_MINUS)) THEN
+                __TUI.activeTextInputId = thisId
+                __TUI.spinnerEditId = thisId
+                __TUI.spinnerEditOrigVal = newVal
+                __TUI.spinnerEditText = CHR$(spKey)
+                __TUI.spinnerEditReplace = _FALSE
+                __TUI.textInputActive = _TRUE
+                isEditing = _TRUE
+                Input_ConsumeKeyboardKey
+            ELSEIF spKey = INPUT_KEY_BACKSPACE THEN
+                DIM curStr AS STRING: curStr = _TRIM$(STR$(newVal))
+                __TUI.activeTextInputId = thisId
+                __TUI.spinnerEditId = thisId
+                __TUI.spinnerEditOrigVal = newVal
+                IF LEN(curStr) > 1 THEN
+                    __TUI.spinnerEditText = LEFT$(curStr, LEN(curStr) - 1)
+                ELSE
+                    __TUI.spinnerEditText = _STR_EMPTY
+                END IF
+                __TUI.spinnerEditReplace = _FALSE
+                __TUI.textInputActive = _TRUE
+                isEditing = _TRUE
+                Input_ConsumeKeyboardKey
+            END IF
         END IF
     END IF
 
-    valText = _TRIM$(STR$(newVal))
-    IF LEN(valText) < 4 THEN valText = RIGHT$("    " + valText, 4)
+    DIM dispVal AS STRING
+    IF isEditing THEN
+        IF __TUI.spinnerEditReplace THEN
+            dispVal = __TUI.spinnerEditText
+            IF LEN(dispVal) < fieldW THEN dispVal = RIGHT$(SPACE$(fieldW) + dispVal, fieldW)
+            dispVal = LEFT$(dispVal, fieldW) + " "
+        ELSE
+            dispVal = __TUI.spinnerEditText + "_"
+            IF LEN(dispVal) < fieldW + 1 THEN dispVal = dispVal + SPACE$(fieldW + 1 - LEN(dispVal))
+            IF LEN(dispVal) > fieldW + 1 THEN dispVal = RIGHT$(dispVal, fieldW + 1)
+        END IF
+    ELSE
+        DIM valText AS STRING: valText = _TRIM$(STR$(newVal))
+        IF LEN(valText) < fieldW THEN valText = RIGHT$(SPACE$(fieldW) + valText, fieldW)
+        dispVal = valText + " "
+    END IF
 
     IF hoverDec THEN COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG ELSE COLOR TUI_THEME_CTRL_FG, TUI_THEME_CTRL_BG
     __TUI_PrintAt decX, y, "[-]"
-    IF isFocused _ANDALSO __TUI.hasNavFocus THEN COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG ELSE COLOR TUI_THEME_DATA_FG, TUI_THEME_CHROME_BG
-    __TUI_PrintAt valX, y, valText + " "
+    IF isEditing THEN
+        IF __TUI.spinnerEditReplace THEN
+            COLOR TUI_THEME_SEL_FG, TUI_THEME_SEL_BG
+        ELSE
+            COLOR TUI_THEME_TEXT_BRIGHT_FG, TUI_THEME_FOCUS_BG
+        END IF
+    ELSEIF isFocused _ANDALSO __TUI.hasNavFocus THEN
+        COLOR TUI_THEME_FOCUS_FG, TUI_THEME_FOCUS_BG
+    ELSEIF hoverVal THEN
+        COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG
+    ELSE
+        COLOR TUI_THEME_DATA_FG, TUI_THEME_CHROME_BG
+    END IF
+    __TUI_PrintAt valX, y, dispVal
     IF hoverInc THEN COLOR TUI_THEME_CTRL_HOVER_FG, TUI_THEME_CTRL_HOVER_BG ELSE COLOR TUI_THEME_CTRL_FG, TUI_THEME_CTRL_BG
     __TUI_PrintAt incX, y, "[+]"
 
